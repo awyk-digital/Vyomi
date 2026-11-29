@@ -46,6 +46,7 @@ export default function RegistrationDetailPage({ params }: { params: Promise<{ i
   const [busy, setBusy] = useState<'' | 'paid' | 'cancel' | 'receipt'>('');
   const [role, setRole] = useState('');
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'error' } | null>(null);
+  const [isPhotoModalOpen, setIsPhotoModalOpen] = useState(false);
 
   const load = useCallback(() => {
     fetch(`/api/v1/admin/registrations/${encodeURIComponent(id)}`, { cache: 'no-store' })
@@ -218,16 +219,28 @@ export default function RegistrationDetailPage({ params }: { params: Promise<{ i
           </div>
           <div className="flex items-center gap-3.5 mb-4 pb-4 border-b border-[#F1F5F9]">
             {reg.client?.photoUrl ? (
-              <img
-                src={reg.client.photoUrl}
-                alt={reg.client.fullName}
-                className="w-14 h-14 rounded-xl object-cover ring-2 ring-[#1E3A8A] border border-[#CBD5E1] shadow-xs flex-shrink-0"
-                onError={(e) => {
-                  e.currentTarget.style.display = 'none';
-                  const fallback = e.currentTarget.parentElement?.querySelector('.photo-fallback');
-                  if (fallback) (fallback as HTMLElement).style.display = 'flex';
-                }}
-              />
+              <button
+                type="button"
+                onClick={() => setIsPhotoModalOpen(true)}
+                title="Click to view full photo"
+                className="relative group rounded-xl overflow-hidden focus:outline-hidden focus:ring-2 focus:ring-[#1E3A8A] flex-shrink-0 cursor-zoom-in"
+              >
+                <img
+                  src={reg.client.photoUrl}
+                  alt={reg.client.fullName}
+                  className="w-14 h-14 object-cover ring-2 ring-[#1E3A8A] border border-[#CBD5E1] shadow-xs transition group-hover:opacity-90 group-hover:scale-105"
+                  onError={(e) => {
+                    e.currentTarget.style.display = 'none';
+                    const fallback = e.currentTarget.parentElement?.parentElement?.querySelector('.photo-fallback');
+                    if (fallback) (fallback as HTMLElement).style.display = 'flex';
+                  }}
+                />
+                <span className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                  <svg viewBox="0 0 20 20" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M4 8V4m0 0h4M4 4l5 5m7-5h-4m4 0v4m0-4l-5 5m-7 7v4m0 0h4m-4 0l5-5m7 5h-4m4 0v-4m0 4l-5-5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </span>
+              </button>
             ) : null}
             <div
               className={`w-14 h-14 rounded-xl bg-[#EEF2FF] border border-[#C7D4F5] flex-col items-center justify-center text-[#1E3A8A] flex-shrink-0 photo-fallback ${
@@ -312,6 +325,61 @@ export default function RegistrationDetailPage({ params }: { params: Promise<{ i
       )}
 
       {toast && <Toast message={toast.msg} tone={toast.tone} onClose={() => setToast(null)} />}
+
+      {/* Enlarged Photo Modal Lightbox */}
+      {isPhotoModalOpen && reg.client?.photoUrl && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-xs p-4 animate-in fade-in duration-200"
+          onClick={() => setIsPhotoModalOpen(false)}
+        >
+          <div
+            className="relative max-w-md w-full bg-white rounded-2xl shadow-2xl overflow-hidden border border-white/20 p-4 text-center space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#F1F5F9] pb-3">
+              <div className="text-left">
+                <h4 className="text-sm font-semibold text-[#0F172A]">{reg.client?.fullName}</h4>
+                <p className="text-xs font-mono text-[#1E3A8A]">{reg.client?.memberCode || reg.reference}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsPhotoModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-[#F1F5F9] hover:bg-[#E2E8F0] text-[#64748B] hover:text-[#0F172A] flex items-center justify-center transition"
+                title="Close"
+              >
+                <svg viewBox="0 0 16 16" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                  <path d="M4 4l8 8m0-8L4 12" />
+                </svg>
+              </button>
+            </div>
+
+            <div className="relative mx-auto max-h-[70vh] flex items-center justify-center overflow-hidden rounded-xl bg-[#0F172A]">
+              <img
+                src={reg.client.photoUrl}
+                alt={reg.client?.fullName || 'Member Photo'}
+                className="max-h-[65vh] w-auto max-w-full object-contain rounded-xl shadow-lg"
+              />
+            </div>
+
+            <div className="flex items-center justify-between text-xs text-[#64748B] pt-1">
+              <span>Official Biometric Entry Record</span>
+              <a
+                href={reg.client.photoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-[#1E3A8A] hover:underline font-medium inline-flex items-center gap-1"
+              >
+                Open original
+                <svg viewBox="0 0 16 16" className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M6 3h7v7M13 3L7 9" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
