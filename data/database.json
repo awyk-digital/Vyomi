@@ -37,10 +37,10 @@
   "packages": [
     {
       "id": "pkg-founding-1y",
-      "name": "Founding Membership",
-      "slug": "founding",
+      "name": "Regular Membership",
+      "slug": "regular",
       "durationDays": 365,
-      "pricePaise": 2500000,
+      "pricePaise": 3000000,
       "joiningFeePaise": 0,
       "benefits": [
         "1 Year Full Gym Access",
@@ -52,14 +52,14 @@
       "isFeatured": false,
       "sortOrder": 1,
       "createdAt": "2026-11-26T00:00:00.000Z",
-      "updatedAt": "2026-11-26T10:01:33.734Z"
+      "updatedAt": "2026-11-29T05:38:00.000Z"
     },
     {
       "id": "pkg-vip-1y",
       "name": "VIP Membership",
       "slug": "vip",
       "durationDays": 365,
-      "pricePaise": 5000000,
+      "pricePaise": 5500000,
       "joiningFeePaise": 0,
       "benefits": [
         "1 Year Full Gym Access",
@@ -72,14 +72,14 @@
       "isFeatured": true,
       "sortOrder": 2,
       "createdAt": "2026-11-26T00:00:00.000Z",
-      "updatedAt": "2026-11-26T10:01:33.737Z"
+      "updatedAt": "2026-11-29T05:38:00.000Z"
     },
     {
       "id": "pkg-vvip-1y",
       "name": "VVIP Membership",
       "slug": "vvip",
       "durationDays": 365,
-      "pricePaise": 6000000,
+      "pricePaise": 7500000,
       "joiningFeePaise": 0,
       "benefits": [
         "1 Year Full Gym Access",
@@ -93,7 +93,7 @@
       "isFeatured": false,
       "sortOrder": 3,
       "createdAt": "2026-11-26T00:00:00.000Z",
-      "updatedAt": "2026-11-26T10:01:33.737Z"
+      "updatedAt": "2026-11-29T05:38:00.000Z"
     }
   ],
   "coupons": [

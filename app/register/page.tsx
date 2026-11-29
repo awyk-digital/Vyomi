@@ -34,10 +34,10 @@ interface PackageItem {
 const OFFICIAL_PACKAGES: PackageItem[] = [
   {
     id: 'pkg-founding-1y',
-    name: 'Founding Membership',
-    slug: 'founding',
+    name: 'Regular Membership',
+    slug: 'regular',
     durationDays: 365,
-    pricePaise: 2500000, // ₹25,000
+    pricePaise: 3000000, // ₹30,000
     benefits: [
       '1 Year Full Gym Access',
       'Italian Panatta Bio-strength Zone',
@@ -50,8 +50,8 @@ const OFFICIAL_PACKAGES: PackageItem[] = [
     name: 'VIP Membership',
     slug: 'vip',
     durationDays: 365,
-    pricePaise: 5000000, // ₹50,000
-    originalPricePaise: 6000000, // ₹60,000
+    pricePaise: 5500000, // ₹55,000
+    originalPricePaise: 6500000, // ₹65,000
     isFeatured: true,
     benefits: [
       '1 Year Full Gym Access',
@@ -66,8 +66,8 @@ const OFFICIAL_PACKAGES: PackageItem[] = [
     name: 'VVIP Membership',
     slug: 'vvip',
     durationDays: 365,
-    pricePaise: 6000000, // ₹60,000
-    originalPricePaise: 8000000, // ₹80,000
+    pricePaise: 7500000, // ₹75,000
+    originalPricePaise: 9000000, // ₹90,000
     benefits: [
       '1 Year Full Gym Access',
       'Unlimited Recovery & Wellness Suite',
@@ -679,8 +679,8 @@ function RegisterContent() {
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      errors.email = 'Please enter a valid email address. The receipt is sent there.';
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      errors.email = 'Please enter a valid email address or leave it blank.';
     }
 
     if (!acceptedTerms) {
@@ -1262,8 +1262,7 @@ function RegisterContent() {
               {/* Email (for the receipt) */}
               <div>
                 <label className="block text-[13px] font-medium text-[#334155] mb-1.5">
-                  Email address <span className="text-red-600">*</span>
-                  <span className="font-normal text-[#94A3B8]"> · receipt is sent here</span>
+                  Email address <span className="font-normal text-[#94A3B8]">(Optional) · for digital receipt</span>
                 </label>
                 <input
                   type="email"
@@ -1288,7 +1287,7 @@ function RegisterContent() {
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="block text-[13px] font-medium text-[#334155]">
-                    Member Photo
+                    Member Photo <span className="font-normal text-[#94A3B8]">(Optional)</span>
                     <span className="font-normal text-[#64748B]"> · biometric entry & ID card</span>
                   </label>
                   {photoBase64 && (
@@ -1661,6 +1660,63 @@ function RegisterContent() {
               >
                 Edit Info
               </button>
+            </div>
+
+            {/* Membership Tier Buttons (Regular / VIP / VVIP) beside amount & payment option */}
+            <div className="p-3 bg-[#F8FAFC] border border-[#CBD5E1] rounded-xl space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-semibold text-[#1E3A8A] uppercase tracking-wider">
+                  Select Membership Tier
+                </span>
+                <span className="text-[11px] text-[#64748B]">
+                  1 Year Access · Tap to switch
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                {packages.map((pkg) => {
+                  const isSelected = selectedPkgId === pkg.id;
+                  const tierLabel =
+                    pkg.slug === 'regular' || pkg.id === 'pkg-founding-1y'
+                      ? 'Regular'
+                      : pkg.slug === 'vip' || pkg.id === 'pkg-vip-1y'
+                      ? 'VIP'
+                      : 'VVIP';
+                  return (
+                    <button
+                      key={pkg.id}
+                      type="button"
+                      onClick={() => setSelectedPkgId(pkg.id)}
+                      className={`py-2 px-2 sm:px-3 rounded-lg border text-center transition ${
+                        isSelected
+                          ? 'border-[#1E3A8A] bg-[#1E3A8A] text-white shadow-sm ring-2 ring-[#1E3A8A]/25'
+                          : 'border-[#CBD5E1] bg-white text-[#334155] hover:border-[#1E3A8A]/60 hover:bg-[#F5F8FF]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-center gap-1">
+                        <span className="text-xs sm:text-sm font-semibold truncate">
+                          {tierLabel}
+                        </span>
+                        {pkg.isFeatured && (
+                          <span
+                            className={`text-[9px] px-1 py-0.2 rounded font-bold uppercase tracking-wider ${
+                              isSelected ? 'bg-white/20 text-white' : 'bg-[#EEF2FF] text-[#1E3A8A]'
+                            }`}
+                          >
+                            Popular
+                          </span>
+                        )}
+                      </div>
+                      <div
+                        className={`text-xs sm:text-[13px] font-bold mt-0.5 ${
+                          isSelected ? 'text-white' : 'text-[#0F172A]'
+                        }`}
+                      >
+                        {formatINR(pkg.pricePaise)}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Strictly Two Payment Options */}

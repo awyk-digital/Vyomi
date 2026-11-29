@@ -86,9 +86,9 @@ export async function POST(req: Request) {
       }
     }
 
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json(
-        { error: { code: 'INVALID_EMAIL', message: 'Please provide a valid, active email address.' } },
+        { error: { code: 'INVALID_EMAIL', message: 'Please provide a valid, active email address or leave it blank.' } },
         { status: 400 }
       );
     }
@@ -118,9 +118,9 @@ export async function POST(req: Request) {
       // Fallback
       pkg = {
         id: packageId || 'pkg-vip-1y',
-        name: packageId === 'pkg-founding-1y' ? 'Founding Membership' : packageId === 'pkg-vvip-1y' ? 'VVIP Membership' : 'VIP Membership',
-        slug: packageId === 'pkg-founding-1y' ? 'founding' : packageId === 'pkg-vvip-1y' ? 'vvip' : 'vip',
-        price_inr: packageId === 'pkg-founding-1y' ? 25000 : packageId === 'pkg-vvip-1y' ? 60000 : 50000,
+        name: packageId === 'pkg-founding-1y' ? 'Regular Membership' : packageId === 'pkg-vvip-1y' ? 'VVIP Membership' : 'VIP Membership',
+        slug: packageId === 'pkg-founding-1y' ? 'regular' : packageId === 'pkg-vvip-1y' ? 'vvip' : 'vip',
+        price_inr: packageId === 'pkg-founding-1y' ? 30000 : packageId === 'pkg-vvip-1y' ? 75000 : 55000,
         duration_days: 365,
       };
     }
@@ -213,7 +213,7 @@ export async function POST(req: Request) {
           {
             full_name: fullName,
             phone,
-            email,
+            email: email || '',
             gender,
             fitness_goal: fitnessGoal,
             member_code: memberCode,
@@ -293,7 +293,7 @@ export async function POST(req: Request) {
       try {
         await supabaseAdmin.from('receipts').insert({
           registration_reference: reference,
-          client_email: email,
+          client_email: email || '',
           receipt_number: receiptNumber,
           payload: {
             reference,
@@ -313,59 +313,61 @@ export async function POST(req: Request) {
           is_emailed: false,
         });
 
-        // Asynchronously dispatch PDF receipt via Resend
-        try {
-          const pdfDoc = generatePdfReceipt({
-            logoDataUrl: RECEIPT_LOGO_JPEG,
-            planPriceInr: planPriceInr,
-            receiptNumber,
-            reference,
-            memberCode,
-            clientName: fullName,
-            phone,
-            email,
-            packageName: pkg.name,
-            durationDays: pkg.duration_days,
-            timeSlot: slot,
-            fitnessGoal,
-            startDate,
-            endDate,
-            amountInr: amountInr,
-            paymentMethod: isCash ? 'CASH' : 'UPI',
-            paymentStatus: regStatus === 'CONFIRMED' ? 'PAID' : 'PENDING_CASH_COLLECTION',
-            utrNumber: utr || undefined,
-            paymentDate: startDate,
-          });
-          const pdfBase64 = Buffer.from(pdfDoc.output('arraybuffer')).toString('base64');
+        // Asynchronously dispatch PDF receipt via email if provided
+        if (email) {
+          try {
+            const pdfDoc = generatePdfReceipt({
+              logoDataUrl: RECEIPT_LOGO_JPEG,
+              planPriceInr: planPriceInr,
+              receiptNumber,
+              reference,
+              memberCode,
+              clientName: fullName,
+              phone,
+              email,
+              packageName: pkg.name,
+              durationDays: pkg.duration_days,
+              timeSlot: slot,
+              fitnessGoal,
+              startDate,
+              endDate,
+              amountInr: amountInr,
+              paymentMethod: isCash ? 'CASH' : 'UPI',
+              paymentStatus: regStatus === 'CONFIRMED' ? 'PAID' : 'PENDING_CASH_COLLECTION',
+              utrNumber: utr || undefined,
+              paymentDate: startDate,
+            });
+            const pdfBase64 = Buffer.from(pdfDoc.output('arraybuffer')).toString('base64');
 
-          sendMembershipReceiptEmail({
-            toEmail: email,
-            planPriceInr,
-            clientName: fullName,
-            memberCode,
-            receiptNumber,
-            reference,
-            packageName: pkg.name,
-            amountInr: amountInr,
-            timeSlot: slot,
-            fitnessGoal,
-            startDate,
-            endDate,
-            paymentMethod: isCash ? 'CASH' : 'UPI',
-            paymentStatus: regStatus === 'CONFIRMED' ? 'PAID' : 'PENDING_CASH_COLLECTION',
-            utrNumber: utr || undefined,
-            pdfBase64,
-          }).then((res) => {
-            if (res.sent) {
-              supabaseAdmin
-                .from('receipts')
-                .update({ is_emailed: true, emailed_at: new Date().toISOString() })
-                .eq('receipt_number', receiptNumber)
-                .then();
-            }
-          }).catch(console.warn);
-        } catch (pdfErr) {
-          console.warn('PDF email generation notice:', pdfErr);
+            sendMembershipReceiptEmail({
+              toEmail: email,
+              planPriceInr,
+              clientName: fullName,
+              memberCode,
+              receiptNumber,
+              reference,
+              packageName: pkg.name,
+              amountInr: amountInr,
+              timeSlot: slot,
+              fitnessGoal,
+              startDate,
+              endDate,
+              paymentMethod: isCash ? 'CASH' : 'UPI',
+              paymentStatus: regStatus === 'CONFIRMED' ? 'PAID' : 'PENDING_CASH_COLLECTION',
+              utrNumber: utr || undefined,
+              pdfBase64,
+            }).then((res) => {
+              if (res.sent) {
+                supabaseAdmin
+                  .from('receipts')
+                  .update({ is_emailed: true, emailed_at: new Date().toISOString() })
+                  .eq('receipt_number', receiptNumber)
+                  .then();
+              }
+            }).catch(console.warn);
+          } catch (pdfErr) {
+            console.warn('PDF email generation notice:', pdfErr);
+          }
         }
       } catch (e) {
         console.warn('Supabase receipt insert error:', e);

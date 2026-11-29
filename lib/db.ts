@@ -151,10 +151,10 @@ function getInitialData(): DatabaseSchema {
   const packages: Package[] = [
     {
       id: 'pkg-founding-1y',
-      name: 'Founding Membership',
-      slug: 'founding',
+      name: 'Regular Membership',
+      slug: 'regular',
       durationDays: 365,
-      pricePaise: 2500000, // ₹25,000
+      pricePaise: 3000000, // ₹30,000
       joiningFeePaise: 0,
       benefits: [
         '1 Year Full Gym Access',
@@ -172,7 +172,7 @@ function getInitialData(): DatabaseSchema {
       name: 'VIP Membership',
       slug: 'vip',
       durationDays: 365,
-      pricePaise: 5000000, // ₹50,000
+      pricePaise: 5500000, // ₹55,000
       joiningFeePaise: 0,
       benefits: [
         '1 Year Full Gym Access',
@@ -192,7 +192,7 @@ function getInitialData(): DatabaseSchema {
       name: 'VVIP Membership',
       slug: 'vvip',
       durationDays: 365,
-      pricePaise: 6000000, // ₹60,000
+      pricePaise: 7500000, // ₹75,000
       joiningFeePaise: 0,
       benefits: [
         '1 Year Full Gym Access',
