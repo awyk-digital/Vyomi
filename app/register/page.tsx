@@ -196,7 +196,7 @@ function RegisterContent() {
   const [photoBase64, setPhotoBase64] = useState<string | null>(null);
   const [isCameraOpen, setIsCameraOpen] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
-  const [cameraFacingMode, setCameraFacingMode] = useState<'user' | 'environment'>('user');
+  const [cameraFacingMode, setCameraFacingMode] = useState<'user' | 'environment'>('environment');
   const [availableCameras, setAvailableCameras] = useState<MediaDeviceInfo[]>([]);
   const [selectedCameraId, setSelectedCameraId] = useState<string>('');
   const [isSwitchingCamera, setIsSwitchingCamera] = useState(false);
@@ -446,11 +446,11 @@ function RegisterContent() {
         }
 
         const trackLabel = activeTrack.label || '';
-        if (/back|rear|environment/i.test(trackLabel)) {
-          setCameraFacingMode('environment');
-        } else {
-          // Front camera / integrated webcam: mirror naturally to user
+        if (/front|user|selfie/i.test(trackLabel)) {
           setCameraFacingMode('user');
+        } else {
+          // Back camera / USB desk camera / external: environment orientation
+          setCameraFacingMode('environment');
         }
       }
 
@@ -481,22 +481,22 @@ function RegisterContent() {
 
   const startCamera = async () => {
     const devices = await detectCameras();
-    // Prioritize front/user camera, avoid IR / black screen sensor
+    // Prioritize back/rear/environment camera (or external USB webcam), avoid IR sensor
     let initialId: string | undefined = selectedCameraId;
     if (!initialId && devices.length > 0) {
-      const front = devices.find(
-        (d) => /front|user|integrated|internal|face|webcam|rgb/i.test(d.label) && !/back|rear|environment|ir|infrared/i.test(d.label)
+      const back = devices.find(
+        (d) => /back|rear|environment|world|external/i.test(d.label) && !/ir\b|infrared|depth/i.test(d.label)
       );
-      if (front) {
-        initialId = front.deviceId;
+      if (back) {
+        initialId = back.deviceId;
       } else {
-        const nonBack = devices.find((d) => !/back|rear|environment|ir|infrared/i.test(d.label));
-        if (nonBack && nonBack.label) initialId = nonBack.deviceId;
+        const nonIR = devices.find((d) => !/ir\b|infrared|depth/i.test(d.label));
+        if (nonIR && nonIR.label) initialId = nonIR.deviceId;
       }
     }
-    // Default to front camera orientation
-    setCameraFacingMode('user');
-    await startCameraWith(initialId, 'user');
+    // Default to back camera orientation
+    setCameraFacingMode('environment');
+    await startCameraWith(initialId, 'environment');
   };
 
   const switchCamera = async () => {
