@@ -183,12 +183,20 @@ function MembersInner() {
                             src={r.client.photoUrl}
                             alt={r.client.fullName}
                             className="w-9 h-9 rounded-xl object-cover ring-1 ring-[#CBD5E1] flex-shrink-0"
+                            onError={(e) => {
+                              e.currentTarget.style.display = 'none';
+                              const fallback = e.currentTarget.parentElement?.querySelector('.photo-fallback');
+                              if (fallback) (fallback as HTMLElement).style.display = 'flex';
+                            }}
                           />
-                        ) : (
-                          <div className="w-9 h-9 rounded-xl bg-[#EEF2FF] text-[#1E3A8A] text-xs font-semibold flex items-center justify-center flex-shrink-0 border border-[#C7D4F5]">
-                            {r.client?.fullName ? r.client.fullName.charAt(0).toUpperCase() : 'M'}
-                          </div>
-                        )}
+                        ) : null}
+                        <div
+                          className={`w-9 h-9 rounded-xl bg-[#EEF2FF] text-[#1E3A8A] text-xs font-semibold items-center justify-center flex-shrink-0 border border-[#C7D4F5] photo-fallback ${
+                            r.client?.photoUrl ? 'hidden' : 'flex'
+                          }`}
+                        >
+                          {r.client?.fullName ? r.client.fullName.charAt(0).toUpperCase() : 'M'}
+                        </div>
                         <div className="min-w-0">
                           <span className="block font-medium text-[#0F172A] truncate">{r.client?.fullName || 'Member'}</span>
                           <span className="block text-xs text-[#64748B] truncate">{r.client?.memberCode || r.reference} · +91 {r.client?.phone}</span>

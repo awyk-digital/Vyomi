@@ -29,7 +29,7 @@ export async function GET(
       'amount_inr',
       'notes',
       'created_at',
-      'clients(id, full_name, phone, email, gender, member_code, fitness_goal, created_at)',
+      'clients(id, full_name, phone, email, gender, member_code, fitness_goal, photo_path, created_at)',
       'packages(id, name, duration_days, price_inr)',
       'payments(id, method, status, utr_number, paid_at, amount_inr, created_at)'
     ].join(', ');
@@ -84,7 +84,12 @@ export async function GET(
           address: 'Patamata, Vijayawada',
           memberCode: clientData?.member_code,
           fitnessGoal: clientData?.fitness_goal || 'Luxury Wellness & Conditioning',
-          photoUrl: row.notes?.match(/\[PHOTO_URL\]:\s*([^\s|]+)/)?.[1] || null,
+          photoUrl: (() => {
+            const raw = clientData?.photo_path || row.notes?.match(/\[PHOTO_URL\]:\s*([^\s|]+)/)?.[1] || null;
+            if (!raw) return null;
+            if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('data:')) return raw;
+            return `https://dvmpdhzujuxwtqovzlck.supabase.co/storage/v1/object/public/member-photos/${raw.replace(/^\/+/, '')}`;
+          })(),
           medicalNotes: null,
           emergencyContactName: 'Self',
           emergencyContactPhone: clientData?.phone || '',

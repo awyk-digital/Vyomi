@@ -181,6 +181,11 @@ export async function POST(req: Request) {
         }
 
         if (!uploadError) {
+          // Ensure member-photos bucket is public for direct HTTP rendering
+          try {
+            await supabaseAdmin.storage.updateBucket('member-photos', { public: true });
+          } catch {}
+
           const { data: pubData } = supabaseAdmin.storage
             .from('member-photos')
             .getPublicUrl(photoFileName);
@@ -217,6 +222,7 @@ export async function POST(req: Request) {
             gender,
             fitness_goal: fitnessGoal,
             member_code: memberCode,
+            photo_path: photoUrl || undefined,
             is_phone_verified: true,
             updated_at: new Date().toISOString(),
           },

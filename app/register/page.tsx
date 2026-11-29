@@ -301,9 +301,13 @@ function RegisterContent() {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return [];
     try {
       const devices = await navigator.mediaDevices.enumerateDevices();
-      const videoDevices = devices.filter((d) => d.kind === 'videoinput');
-      setAvailableCameras(videoDevices);
-      return videoDevices;
+      // Exclude Windows Hello IR / infrared / depth sensors which output black frames
+      const videoDevices = devices.filter(
+        (d) => d.kind === 'videoinput' && !/ir\b|infrared|depth/i.test(d.label)
+      );
+      const list = videoDevices.length > 0 ? videoDevices : devices.filter((d) => d.kind === 'videoinput');
+      setAvailableCameras(list);
+      return list;
     } catch (e) {
       console.warn('Detect cameras error:', e);
       return [];
@@ -444,19 +448,19 @@ function RegisterContent() {
         const trackLabel = activeTrack.label || '';
         if (/back|rear|environment/i.test(trackLabel)) {
           setCameraFacingMode('environment');
-        } else if (/front|user/i.test(trackLabel)) {
-          setCameraFacingMode('user');
         } else {
-          // USB webcams / desk cams: un-mirrored by default so text/clothing is natural
-          setCameraFacingMode('environment');
+          // Front camera / integrated webcam: mirror naturally to user
+          setCameraFacingMode('user');
         }
       }
 
       // Refresh devices list so actual names appear now that permission is active
       try {
         const devices = await navigator.mediaDevices.enumerateDevices();
-        const videoDevices = devices.filter((d) => d.kind === 'videoinput');
-        setAvailableCameras(videoDevices);
+        const videoDevices = devices.filter(
+          (d) => d.kind === 'videoinput' && !/ir\b|infrared|depth/i.test(d.label)
+        );
+        setAvailableCameras(videoDevices.length > 0 ? videoDevices : devices.filter((d) => d.kind === 'videoinput'));
       } catch {}
 
     } catch (err: unknown) {
@@ -477,8 +481,22 @@ function RegisterContent() {
 
   const startCamera = async () => {
     const devices = await detectCameras();
-    const initialId = selectedCameraId || (devices.length > 0 ? devices[0].deviceId : undefined);
-    await startCameraWith(initialId, cameraFacingMode);
+    // Prioritize front/user camera, avoid IR / black screen sensor
+    let initialId: string | undefined = selectedCameraId;
+    if (!initialId && devices.length > 0) {
+      const front = devices.find(
+        (d) => /front|user|integrated|internal|face|webcam|rgb/i.test(d.label) && !/back|rear|environment|ir|infrared/i.test(d.label)
+      );
+      if (front) {
+        initialId = front.deviceId;
+      } else {
+        const nonBack = devices.find((d) => !/back|rear|environment|ir|infrared/i.test(d.label));
+        if (nonBack && nonBack.label) initialId = nonBack.deviceId;
+      }
+    }
+    // Default to front camera orientation
+    setCameraFacingMode('user');
+    await startCameraWith(initialId, 'user');
   };
 
   const switchCamera = async () => {
@@ -1696,15 +1714,6 @@ function RegisterContent() {
                         <span className="text-xs sm:text-sm font-semibold truncate">
                           {tierLabel}
                         </span>
-                        {pkg.isFeatured && (
-                          <span
-                            className={`text-[9px] px-1 py-0.2 rounded font-bold uppercase tracking-wider ${
-                              isSelected ? 'bg-white/20 text-white' : 'bg-[#EEF2FF] text-[#1E3A8A]'
-                            }`}
-                          >
-                            Popular
-                          </span>
-                        )}
                       </div>
                       <div
                         className={`text-xs sm:text-[13px] font-bold mt-0.5 ${
@@ -1912,11 +1921,16 @@ function RegisterContent() {
                 </span>
 
                 <div className="flex items-center gap-3.5 mt-3 justify-center lg:justify-start">
-                  {(confirmationData.photoUrl || photoBase64) && (
+                  {(photoBase64 || confirmationData.photoUrl) && (
                     <img
-                      src={confirmationData.photoUrl || photoBase64 || ''}
+                      src={photoBase64 || confirmationData.photoUrl || ''}
                       alt={confirmationData.fullName}
                       className="w-14 h-14 rounded-2xl object-cover ring-2 ring-[#1E3A8A] border-2 border-white shadow-sm flex-shrink-0"
+                      onError={(e) => {
+                        if (photoBase64 && e.currentTarget.src !== photoBase64) {
+                          e.currentTarget.src = photoBase64;
+                        }
+                      }}
                     />
                   )}
                   <div className="text-left">

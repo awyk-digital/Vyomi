@@ -27,7 +27,7 @@ export async function GET(req: Request) {
       'amount_inr',
       'notes',
       'created_at',
-      'clients(id, full_name, phone, email, member_code, fitness_goal)',
+      'clients(id, full_name, phone, email, member_code, fitness_goal, photo_path)',
       'packages(name, duration_days)',
       'payments(id, method, status, amount_inr, utr_number, paid_at)'
     ].join(', ');
@@ -82,7 +82,12 @@ export async function GET(req: Request) {
 
         const amountNum = Number(row.amount_inr || 0);
         const rawMethod = paymentData?.method || (row.status === 'PENDING_CASH_COLLECTION' ? 'CASH' : 'UPI');
-        const photoUrl = row.notes?.match(/\[PHOTO_URL\]:\s*([^\s|]+)/)?.[1] || null;
+        const rawPhotoPath = clientData?.photo_path || row.notes?.match(/\[PHOTO_URL\]:\s*([^\s|]+)/)?.[1] || null;
+        const photoUrl = rawPhotoPath
+          ? rawPhotoPath.startsWith('http://') || rawPhotoPath.startsWith('https://') || rawPhotoPath.startsWith('data:')
+            ? rawPhotoPath
+            : `https://dvmpdhzujuxwtqovzlck.supabase.co/storage/v1/object/public/member-photos/${rawPhotoPath.replace(/^\/+/, '')}`
+          : null;
 
         return {
           id: row.id,

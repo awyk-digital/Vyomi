@@ -222,15 +222,23 @@ export default function RegistrationDetailPage({ params }: { params: Promise<{ i
                 src={reg.client.photoUrl}
                 alt={reg.client.fullName}
                 className="w-14 h-14 rounded-xl object-cover ring-2 ring-[#1E3A8A] border border-[#CBD5E1] shadow-xs flex-shrink-0"
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                  const fallback = e.currentTarget.parentElement?.querySelector('.photo-fallback');
+                  if (fallback) (fallback as HTMLElement).style.display = 'flex';
+                }}
               />
-            ) : (
-              <div className="w-14 h-14 rounded-xl bg-[#EEF2FF] border border-[#C7D4F5] flex flex-col items-center justify-center text-[#1E3A8A] flex-shrink-0">
-                <svg viewBox="0 0 20 20" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.8">
-                  <path d="M10 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-7 9a7 7 0 1 1 14 0H3z" />
-                </svg>
-                <span className="text-[8px] font-bold mt-0.5 uppercase tracking-wide">No Photo</span>
-              </div>
-            )}
+            ) : null}
+            <div
+              className={`w-14 h-14 rounded-xl bg-[#EEF2FF] border border-[#C7D4F5] flex-col items-center justify-center text-[#1E3A8A] flex-shrink-0 photo-fallback ${
+                reg.client?.photoUrl ? 'hidden' : 'flex'
+              }`}
+            >
+              <svg viewBox="0 0 20 20" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path d="M10 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zm-7 9a7 7 0 1 1 14 0H3z" />
+              </svg>
+              <span className="text-[8px] font-bold mt-0.5 uppercase tracking-wide">No Photo</span>
+            </div>
             <div className="min-w-0 flex-1">
               <h3 className="text-base font-semibold text-[#0F172A] truncate">{reg.client?.fullName}</h3>
               <p className="text-xs font-mono font-medium text-[#1E3A8A] mt-0.5">{reg.client?.memberCode || 'Member'}</p>
