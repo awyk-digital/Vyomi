@@ -79,7 +79,13 @@ export async function POST(
     const client = Array.isArray(reg.client) ? reg.client[0] : reg.client;
     const pkg = Array.isArray(reg.package) ? reg.package[0] : reg.package;
     const payment = Array.isArray(reg.payment) ? reg.payment[0] : reg.payment;
-    const clientEmail = client?.email || 'member@vyomifitness.com';
+    const clientEmail = String(client?.email || '').trim();
+    if (!clientEmail) {
+      return NextResponse.json(
+        { error: { code: 'NO_EMAIL', message: 'No email address on file for this member. Add it with Edit details first.' } },
+        { status: 400 }
+      );
+    }
     const clientName = client?.full_name || 'Valued Member';
     const memberCode = client?.member_code || 'VYO-2026-MEMBER';
     const packageName = pkg?.name || reg.package_name || 'Vyomi Membership';

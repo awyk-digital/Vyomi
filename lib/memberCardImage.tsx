@@ -15,7 +15,13 @@ export async function renderMemberCardPng(opts: {
   const W = 1000;
   const H = 629;
   const tierRaw = (opts.packageName || '').toUpperCase();
-  const tier: keyof typeof CARD_ART = tierRaw.includes('VVIP') ? 'VVIP' : tierRaw.includes('VIP') ? 'VIP' : 'FOUNDING';
+  const tier: keyof typeof CARD_ART = tierRaw.includes('VVIP')
+    ? 'VVIP'
+    : tierRaw.includes('VIP')
+      ? 'VIP'
+      : tierRaw.includes('FOUNDING')
+        ? 'FOUNDING'
+        : 'REGULAR';
 
   const name = (opts.name || '').trim().toUpperCase();
   const nameSize = name.length > 28 ? 40 : name.length > 22 ? 48 : 58;

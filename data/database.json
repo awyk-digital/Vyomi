@@ -37,10 +37,10 @@
   "packages": [
     {
       "id": "pkg-founding-1y",
-      "name": "Founding Membership",
-      "slug": "founding",
+      "name": "Regular Membership",
+      "slug": "regular",
       "durationDays": 365,
-      "pricePaise": 2500000,
+      "pricePaise": 3000000,
       "joiningFeePaise": 0,
       "benefits": [
         "1 Year Full Gym Access",
@@ -59,7 +59,7 @@
       "name": "VIP Membership",
       "slug": "vip",
       "durationDays": 365,
-      "pricePaise": 5000000,
+      "pricePaise": 5500000,
       "joiningFeePaise": 0,
       "benefits": [
         "1 Year Full Gym Access",
@@ -79,7 +79,7 @@
       "name": "VVIP Membership",
       "slug": "vvip",
       "durationDays": 365,
-      "pricePaise": 6000000,
+      "pricePaise": 7500000,
       "joiningFeePaise": 0,
       "benefits": [
         "1 Year Full Gym Access",

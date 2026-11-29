@@ -48,9 +48,7 @@ export async function POST(req: Request) {
     if (photo && 'error' in photo) {
       return NextResponse.json({ error: { code: 'INVALID_PHOTO', message: photo.error } }, { status: 400 });
     }
-    if (!photo && staff.role === 'FRONT_DESK') {
-      return NextResponse.json({ error: { code: 'PHOTO_REQUIRED', message: "Please take the member's photo." } }, { status: 400 });
-    }
+
     const fitnessGoal = sanitize(rawFitnessGoal || body.fitnessGoal || client?.fitnessGoal || 'Weight Loss & Fat Reduction');
     const startDate = sanitize(rawStartDate || client?.startDate || new Date().toISOString().split('T')[0]);
     const utr = sanitize(rawUtr || body.utrNumber || body.transactionRef || '');
@@ -97,9 +95,9 @@ export async function POST(req: Request) {
       }
     }
 
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json(
-        { error: { code: 'INVALID_EMAIL', message: 'Please provide a valid, active email address.' } },
+        { error: { code: 'INVALID_EMAIL', message: 'Please enter a valid email address, or leave it empty.' } },
         { status: 400 }
       );
     }
@@ -129,9 +127,9 @@ export async function POST(req: Request) {
       // Fallback
       pkg = {
         id: packageId || 'pkg-vip-1y',
-        name: packageId === 'pkg-founding-1y' ? 'Founding Membership' : packageId === 'pkg-vvip-1y' ? 'VVIP Membership' : 'VIP Membership',
-        slug: packageId === 'pkg-founding-1y' ? 'founding' : packageId === 'pkg-vvip-1y' ? 'vvip' : 'vip',
-        price_inr: packageId === 'pkg-founding-1y' ? 25000 : packageId === 'pkg-vvip-1y' ? 60000 : 50000,
+        name: packageId === 'pkg-founding-1y' ? 'Regular Membership' : packageId === 'pkg-vvip-1y' ? 'VVIP Membership' : 'VIP Membership',
+        slug: packageId === 'pkg-founding-1y' ? 'regular' : packageId === 'pkg-vvip-1y' ? 'vvip' : 'vip',
+        price_inr: packageId === 'pkg-founding-1y' ? 30000 : packageId === 'pkg-vvip-1y' ? 75000 : 55000,
         duration_days: 365,
       };
     }
@@ -290,7 +288,7 @@ export async function POST(req: Request) {
         });
 
         // Asynchronously dispatch PDF receipt via Resend
-        try {
+        if (email) try {
           const pdfDoc = generatePdfReceipt({
             logoDataUrl: RECEIPT_LOGO_JPEG,
             planPriceInr: planPriceInr,

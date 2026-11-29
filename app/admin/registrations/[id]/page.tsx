@@ -207,7 +207,7 @@ export default function RegistrationDetailPage({ params }: { params: Promise<{ i
               {busy === 'paid' ? 'Saving…' : `Mark paid · ${formatINR(reg.totalPaise)}`}
             </button>
           )}
-          {!cancelled && (
+          {!cancelled && reg.client?.email && (
             <button
               type="button"
               onClick={resendReceipt}

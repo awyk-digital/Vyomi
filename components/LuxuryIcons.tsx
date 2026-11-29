@@ -110,7 +110,8 @@ interface VipCardProps {
 function cardArtFor(tierUpper: string): string {
   if (tierUpper.includes('VVIP')) return '/img/cards/card-vvip.webp';
   if (tierUpper.includes('VIP')) return '/img/cards/card-vip.webp';
-  return '/img/cards/card-founding.webp';
+  if (tierUpper.includes('FOUNDING')) return '/img/cards/card-founding.webp';
+  return '/img/cards/card-regular.webp';
 }
 
 export function VipMembershipCard({

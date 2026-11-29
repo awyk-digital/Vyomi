@@ -40,10 +40,10 @@ interface PackageItem {
 const OFFICIAL_PACKAGES: PackageItem[] = [
   {
     id: 'pkg-founding-1y',
-    name: 'Founding Membership',
-    slug: 'founding',
+    name: 'Regular Membership',
+    slug: 'regular',
     durationDays: 365,
-    pricePaise: 2500000, // ₹25,000
+    pricePaise: 3000000, // ₹30,000
     benefits: [
       '1 Year Full Gym Access',
       'Italian Panatta Bio-strength Zone',
@@ -56,8 +56,8 @@ const OFFICIAL_PACKAGES: PackageItem[] = [
     name: 'VIP Membership',
     slug: 'vip',
     durationDays: 365,
-    pricePaise: 5000000, // ₹50,000
-    originalPricePaise: 6000000, // ₹60,000
+    pricePaise: 5500000, // ₹55,000
+    originalPricePaise: 6500000, // ₹65,000
     isFeatured: true,
     benefits: [
       '1 Year Full Gym Access',
@@ -72,8 +72,8 @@ const OFFICIAL_PACKAGES: PackageItem[] = [
     name: 'VVIP Membership',
     slug: 'vvip',
     durationDays: 365,
-    pricePaise: 6000000, // ₹60,000
-    originalPricePaise: 8000000, // ₹80,000
+    pricePaise: 7500000, // ₹75,000
+    originalPricePaise: 9000000, // ₹90,000
     benefits: [
       '1 Year Full Gym Access',
       'Unlimited Recovery & Wellness Suite',
@@ -253,11 +253,29 @@ function RegisterContent() {
   const customRupees = customAmount ? Math.round(Number(customAmount)) : 0;
   const chargePaise = customRupees > 0 ? customRupees * 100 : selectedPackage.pricePaise;
   const isCustomPrice = customRupees > 0 && customRupees * 100 !== selectedPackage.pricePaise;
-  // A different plan resets any special price
-  useEffect(() => {
-    setCustomAmount('');
-    setEditingAmount(false);
-  }, [selectedPkgId]);
+  const tierLabel = (name: string) => name.replace(/\s*membership\s*/i, '').trim();
+  const tierSwitcher = (
+    <div role="radiogroup" aria-label="Plan" className="inline-flex rounded-xl border border-[#E2E8F0] bg-white p-1">
+      {packages.map((pkg) => {
+        const on = pkg.id === selectedPackage.id;
+        return (
+          <button
+            key={pkg.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => setSelectedPkgId(pkg.id)}
+            className={`h-9 px-3 rounded-lg text-sm whitespace-nowrap transition ${
+              on ? 'bg-[#1E3A8A] text-white font-medium' : 'text-[#475569] hover:text-[#0F172A]'
+            }`}
+          >
+            {tierLabel(pkg.name)}
+          </button>
+        );
+      })}
+    </div>
+  );
+
 
   // Timer countdown for OTP resend
   useEffect(() => {
@@ -368,12 +386,8 @@ function RegisterContent() {
     }
 
     const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      errors.email = 'Please enter a valid email address. The receipt is sent there.';
-    }
-
-    if (!photo) {
-      errors.photo = 'Please take the member\'s photo.';
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      errors.email = 'Please enter a valid email address, or leave it empty.';
     }
 
     if (!acceptedTerms) {
@@ -407,7 +421,7 @@ function RegisterContent() {
           fullName: fullName.trim(),
           phone: phone.replace(/\D/g, ''),
           email: email.trim().toLowerCase(),
-          photoDataUrl: photo,
+          photoDataUrl: photo || undefined,
           fitnessGoal: 'Vyomi Annual Membership',
           startDate,
           gender,
@@ -511,6 +525,87 @@ function RegisterContent() {
       setEmailSending(false);
     }
   };
+
+  // Amount with a pencil to type a special price (used on plan and payment steps)
+  const amountEditor = (
+              <div className="flex items-center gap-2 sm:mr-auto min-h-[44px]">
+                {editingAmount ? (
+                  <form
+                    className="flex items-center gap-2 w-full"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const v = Math.round(Number(amountDraft));
+                      if (!v || v < 1) {
+                        setGeneralError('Enter an amount of at least ₹1.');
+                        return;
+                      }
+                      if (v > 1000000) {
+                        setGeneralError('Amount cannot be more than ₹10,00,000.');
+                        return;
+                      }
+                      setGeneralError('');
+                      setCustomAmount(String(v));
+                      setEditingAmount(false);
+                    }}
+                  >
+                    <div className="flex items-center h-11 rounded-xl border border-[#1E3A8A] bg-white px-3 focus-within:ring-2 focus-within:ring-[#1E3A8A]/20">
+                      <span className="text-sm text-[#64748B] mr-1">₹</span>
+                      <input
+                        autoFocus
+                        inputMode="numeric"
+                        value={amountDraft}
+                        onChange={(e) => setAmountDraft(e.target.value.replace(/\D/g, '').slice(0, 7))}
+                        placeholder={String(selectedPackage.pricePaise / 100)}
+                        aria-label="Amount to charge in rupees"
+                        className="w-28 text-base font-medium text-[#0F172A] bg-transparent outline-none"
+                      />
+                    </div>
+                    <button type="submit" className="h-11 px-4 rounded-xl text-sm font-medium text-white bg-[#1E3A8A] hover:bg-[#172F73] transition">
+                      Apply
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingAmount(false)}
+                      className="h-11 px-3 rounded-xl text-sm text-[#64748B] hover:text-[#0F172A] transition"
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <>
+                    <div className="leading-tight">
+                      <span className="block text-xs text-[#64748B]">Amount to charge</span>
+                      <span className="text-lg font-semibold text-[#0F172A]">{formatINR(chargePaise)}</span>
+                      {isCustomPrice && (
+                        <span className="ml-2 text-xs text-[#64748B] line-through">{formatINR(selectedPackage.pricePaise)}</span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAmountDraft(String(chargePaise / 100));
+                        setEditingAmount(true);
+                      }}
+                      aria-label="Edit amount"
+                      title="Set a special price"
+                      className="ml-1 inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-sm text-[#1E3A8A] border border-[#C7D4F5] bg-white hover:border-[#1E3A8A] transition"
+                    >
+                      <svg viewBox="0 0 20 20" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5z" /></svg>
+                      Edit
+                    </button>
+                    {isCustomPrice && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomAmount('')}
+                        className="h-9 px-2 text-sm text-[#64748B] hover:text-red-700 transition"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+  );
 
   if (!staff) {
     return (
@@ -642,7 +737,13 @@ function RegisterContent() {
                 return (
                   <div
                     key={pkg.id}
-                    onClick={() => setSelectedPkgId(pkg.id)}
+                    onClick={() => {
+                      if (pkg.id !== selectedPkgId) {
+                        setCustomAmount('');
+                        setEditingAmount(false);
+                      }
+                      setSelectedPkgId(pkg.id);
+                    }}
                     className={`relative cursor-pointer rounded-xl p-3.5 sm:p-5 border transition-all duration-200 flex flex-col justify-between ${
                       isSelected
                         ? 'border-[#1E3A8A] bg-[#F5F8FF] ring-1 ring-[#1E3A8A] shadow-[0_10px_28px_-14px_rgba(30,58,138,0.45)]'
@@ -659,7 +760,7 @@ function RegisterContent() {
                       {/* Top Row: SVG Tier Emblem + Radio */}
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-1.5">
-                          {pkg.slug === 'founding' && <SilverTierBadge className="w-5 h-5" />}
+                          {(pkg.slug === 'founding' || pkg.slug === 'regular') && <SilverTierBadge className="w-5 h-5" />}
                           {pkg.slug === 'vip' && <GoldTierBadge className="w-5 h-5" />}
                           {pkg.slug === 'vvip' && <DiamondTierBadge className="w-5 h-5" />}
                           <span className="text-[11px] font-medium text-[#64748B] uppercase tracking-[0.14em]">
@@ -728,84 +829,7 @@ function RegisterContent() {
             </div>
 
             <div className="sticky bottom-0 -mx-4 sm:mx-0 px-4 sm:px-0 py-3 sm:py-0 sm:pt-3 bg-white/95 backdrop-blur sm:bg-transparent sm:static flex flex-col sm:flex-row sm:items-center sm:justify-end gap-3">
-              {/* Amount to charge, with a pencil to set a special price */}
-              <div className="flex items-center gap-2 sm:mr-auto min-h-[44px]">
-                {editingAmount ? (
-                  <form
-                    className="flex items-center gap-2 w-full"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const v = Math.round(Number(amountDraft));
-                      if (!v || v < 1) {
-                        setGeneralError('Enter an amount of at least ₹1.');
-                        return;
-                      }
-                      if (v > 1000000) {
-                        setGeneralError('Amount cannot be more than ₹10,00,000.');
-                        return;
-                      }
-                      setGeneralError('');
-                      setCustomAmount(String(v));
-                      setEditingAmount(false);
-                    }}
-                  >
-                    <div className="flex items-center h-11 rounded-xl border border-[#1E3A8A] bg-white px-3 focus-within:ring-2 focus-within:ring-[#1E3A8A]/20">
-                      <span className="text-sm text-[#64748B] mr-1">₹</span>
-                      <input
-                        autoFocus
-                        inputMode="numeric"
-                        value={amountDraft}
-                        onChange={(e) => setAmountDraft(e.target.value.replace(/\D/g, '').slice(0, 7))}
-                        placeholder={String(selectedPackage.pricePaise / 100)}
-                        aria-label="Amount to charge in rupees"
-                        className="w-28 text-base font-medium text-[#0F172A] bg-transparent outline-none"
-                      />
-                    </div>
-                    <button type="submit" className="h-11 px-4 rounded-xl text-sm font-medium text-white bg-[#1E3A8A] hover:bg-[#172F73] transition">
-                      Apply
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingAmount(false)}
-                      className="h-11 px-3 rounded-xl text-sm text-[#64748B] hover:text-[#0F172A] transition"
-                    >
-                      Cancel
-                    </button>
-                  </form>
-                ) : (
-                  <>
-                    <div className="leading-tight">
-                      <span className="block text-xs text-[#64748B]">Amount to charge</span>
-                      <span className="text-lg font-semibold text-[#0F172A]">{formatINR(chargePaise)}</span>
-                      {isCustomPrice && (
-                        <span className="ml-2 text-xs text-[#64748B] line-through">{formatINR(selectedPackage.pricePaise)}</span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAmountDraft(String(chargePaise / 100));
-                        setEditingAmount(true);
-                      }}
-                      aria-label="Edit amount"
-                      title="Set a special price"
-                      className="ml-1 inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-sm text-[#1E3A8A] border border-[#C7D4F5] bg-white hover:border-[#1E3A8A] transition"
-                    >
-                      <svg viewBox="0 0 20 20" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5z" /></svg>
-                      Edit
-                    </button>
-                    {isCustomPrice && (
-                      <button
-                        type="button"
-                        onClick={() => setCustomAmount('')}
-                        className="h-9 px-2 text-sm text-[#64748B] hover:text-red-700 transition"
-                      >
-                        Reset
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
+              {amountEditor}
               <button
                 type="button"
                 onClick={() => setCurrentStep(2)}
@@ -954,8 +978,8 @@ function RegisterContent() {
               {/* Email (for the receipt) */}
               <div>
                 <label className="block text-[13px] font-medium text-[#334155] mb-1.5">
-                  Email address <span className="text-red-600">*</span>
-                  <span className="font-normal text-[#94A3B8]"> · receipt is sent here</span>
+                  Email address
+                  <span className="font-normal text-[#94A3B8]"> · optional, receipt is sent here</span>
                 </label>
                 <input
                   type="email"
@@ -979,7 +1003,7 @@ function RegisterContent() {
               {/* Member photo (live capture) */}
               <div>
                 <label className="block text-[13px] font-medium text-[#334155] mb-1.5">
-                  Member photo <span className="text-red-600">*</span>
+                  Member photo <span className="font-normal text-[#94A3B8]">· optional</span>
                 </label>
                 <PhotoCapture
                   value={photo}
@@ -1131,6 +1155,15 @@ function RegisterContent() {
               >
                 Edit Info
               </button>
+            </div>
+
+            {/* Customer type (plan) right next to the amount */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 rounded-xl border border-[#E3E8F2] bg-[#F8FAFE] px-4 py-3">
+              <div>
+                <span className="block text-xs text-[#64748B] mb-1.5">Membership type</span>
+                {tierSwitcher}
+              </div>
+              {amountEditor}
             </div>
 
             {/* Strictly Two Payment Options */}
@@ -1360,7 +1393,7 @@ function RegisterContent() {
                   <svg viewBox="0 0 20 20" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 3v10m0 0l-4-4m4 4l4-4M4 16h12" /></svg>
                   Download receipt
                 </button>
-                <button
+                {confirmationData.email && <button
                   type="button"
                   disabled={emailSending}
                   onClick={handleSendEmailReceipt}
@@ -1368,7 +1401,7 @@ function RegisterContent() {
                 >
                   <svg viewBox="0 0 20 20" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="14" height="10" rx="2" /><path d="M3.5 6l6.5 5 6.5-5" /></svg>
                   {emailSending ? 'Sending…' : 'Email receipt'}
-                </button>
+                </button>}
               </div>
 
               {emailStatus && <p className="text-xs text-[#475569]">{emailStatus}</p>}

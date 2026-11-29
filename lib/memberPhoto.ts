@@ -39,15 +39,29 @@ export async function uploadMemberPhoto(
   return path;
 }
 
-/** Short-lived signed links for staff (private bucket). Missing paths map to null. */
+/** Stored values are bucket paths; older records may hold a full public URL. */
+function toBucketPath(value: string): string {
+  const marker = `/${PHOTO_BUCKET}/`;
+  const i = value.indexOf(marker);
+  return i >= 0 ? decodeURIComponent(value.slice(i + marker.length).split('?')[0]) : value;
+}
+
+/** Short-lived signed links for staff (private bucket), keyed by the stored value. */
 export async function signedPhotoUrls(paths: Array<string | null | undefined>, seconds = 3600): Promise<Record<string, string>> {
-  const unique = [...new Set(paths.filter((p): p is string => !!p))];
-  if (unique.length === 0) return {};
-  const { data, error } = await supabaseAdmin.storage.from(PHOTO_BUCKET).createSignedUrls(unique, seconds);
+  const stored = [...new Set(paths.filter((p): p is string => !!p))];
+  if (stored.length === 0) return {};
+  const { data, error } = await supabaseAdmin.storage
+    .from(PHOTO_BUCKET)
+    .createSignedUrls([...new Set(stored.map(toBucketPath))], seconds);
   if (error || !data) return {};
-  const out: Record<string, string> = {};
+  const byPath: Record<string, string> = {};
   for (const row of data) {
-    if (row.path && row.signedUrl) out[row.path] = row.signedUrl;
+    if (row.path && row.signedUrl) byPath[row.path] = row.signedUrl;
+  }
+  const out: Record<string, string> = {};
+  for (const value of stored) {
+    const url = byPath[toBucketPath(value)];
+    if (url) out[value] = url;
   }
   return out;
 }

@@ -160,11 +160,10 @@ export default function NewWalkinRegistrationPage() {
 
           <div>
             <label className="block text-sm text-[#334155] mb-1.5">
-              Email (for the receipt) *
+              Email (optional, for the receipt)
             </label>
             <input
               type="email"
-              required
               placeholder="e.g. ramesh.chandra@gmail.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
