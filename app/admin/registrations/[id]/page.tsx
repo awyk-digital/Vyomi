@@ -44,7 +44,7 @@ export default function RegistrationDetailPage({ params }: { params: Promise<{ i
   const [notFound, setNotFound] = useState(false);
   const [notes, setNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
-  const [busy, setBusy] = useState<'' | 'paid' | 'cancel' | 'receipt'>('');
+  const [busy, setBusy] = useState<'' | 'paid' | 'cancel' | 'receipt' | 'delete'>('');
   const [role, setRole] = useState('');
   const [toast, setToast] = useState<{ msg: string; tone: 'ok' | 'error' } | null>(null);
   const [photoOpen, setPhotoOpen] = useState(false);
@@ -151,6 +151,56 @@ export default function RegistrationDetailPage({ params }: { params: Promise<{ i
     }
   };
 
+  const deleteRecord = async () => {
+    if (!reg) return;
+    const memberName = reg.client?.fullName || 'this member';
+    const confirmInput = window.prompt(
+      `Permanently delete the entire record for ${memberName} (${reg.reference})?\n\nThis will permanently erase this registration, payments, and client profile from the database.\n\nType DELETE to confirm:`
+    );
+    if (!confirmInput) return;
+    if (confirmInput.trim() !== 'DELETE') {
+      window.alert('Deletion cancelled: you must type DELETE exactly to confirm.');
+      return;
+    }
+
+    setBusy('delete');
+    try {
+      const res = await fetch(`/api/v1/admin/registrations/${encodeURIComponent(reg.reference)}`, {
+        method: 'DELETE',
+      });
+      const d = await res.json().catch(() => ({}));
+      if (res.ok) {
+        setToast({ msg: 'Member record permanently deleted.', tone: 'ok' });
+        setTimeout(() => {
+          window.location.replace('/admin/registrations');
+        }, 1200);
+      } else {
+        setToast({ msg: d.error?.message || 'Could not delete record.', tone: 'error' });
+        setBusy('');
+      }
+    } catch {
+      setToast({ msg: 'Network error. Could not delete record.', tone: 'error' });
+      setBusy('');
+    }
+  };
+
+  const getExpiryDetails = (endDateStr: string | null | undefined) => {
+    if (!endDateStr) return null;
+    const end = new Date(endDateStr);
+    if (Number.isNaN(end.getTime())) return null;
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const endDay = new Date(end);
+    endDay.setHours(0, 0, 0, 0);
+    const diffDays = Math.round((endDay.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+    return {
+      dateFormatted: formatDate(endDateStr),
+      diffDays,
+      isEnded: diffDays < 0,
+      isEndingSoon: diffDays >= 0 && diffDays <= 7,
+    };
+  };
+
   if (loading) return <p className="py-16 text-center text-sm text-[#64748B]">Loading member…</p>;
   if (notFound || !reg) {
     return (
@@ -191,8 +241,39 @@ export default function RegistrationDetailPage({ params }: { params: Promise<{ i
             <h1 className="text-2xl font-semibold tracking-tight text-[#0F172A]">{reg.client?.fullName || 'Member'}</h1>
             <StatusBadge status={reg.status} />
           </div>
-          <p className="text-sm text-[#64748B] mt-1">
-            {reg.client?.memberCode || 'No member ID yet'} · Registered {formatDate(reg.createdAt)}
+          <p className="text-sm text-[#64748B] mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>{reg.client?.memberCode || 'No member ID yet'}</span>
+            <span>·</span>
+            <span>Registered {formatDate(reg.createdAt)}</span>
+            {reg.endDate && (
+              <>
+                <span>·</span>
+                <span className="font-semibold text-[#0F172A]">Plan ends: {formatDate(reg.endDate)}</span>
+                {(() => {
+                  const exp = getExpiryDetails(reg.endDate);
+                  if (!exp) return null;
+                  if (exp.isEnded) {
+                    return (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 ring-1 ring-red-300">
+                        ● Plan Ended ({Math.abs(exp.diffDays)}d ago)
+                      </span>
+                    );
+                  }
+                  if (exp.isEndingSoon) {
+                    return (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 ring-1 ring-amber-300">
+                        ● Ends in {exp.diffDays} {exp.diffDays === 1 ? 'day' : 'days'}
+                      </span>
+                    );
+                  }
+                  return (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200">
+                      Active ({exp.diffDays}d left)
+                    </span>
+                  );
+                })()}
+              </>
+            )}
           </p>
         </div>
         </div>
@@ -223,6 +304,20 @@ export default function RegistrationDetailPage({ params }: { params: Promise<{ i
           >
             Edit details
           </Link>
+          {(role === 'SUPER_ADMIN' || cancelled) && (
+            <button
+              type="button"
+              onClick={deleteRecord}
+              disabled={!!busy}
+              className="h-10 px-4 inline-flex items-center gap-1.5 rounded-xl text-sm font-medium text-red-700 bg-white ring-1 ring-red-300 hover:bg-red-50 hover:ring-red-400 disabled:opacity-60 transition"
+              title="Permanently delete member record from database"
+            >
+              <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+              {busy === 'delete' ? 'Deleting…' : 'Delete record'}
+            </button>
+          )}
         </div>
       </div>
 
@@ -243,7 +338,23 @@ export default function RegistrationDetailPage({ params }: { params: Promise<{ i
             <Field label="Plan" value={reg.package?.name} />
             <Field label="Amount" value={formatINR(reg.totalPaise)} />
             <Field label="Starts" value={formatDate(reg.startDate)} />
-            <Field label="Ends" value={formatDate(reg.endDate)} />
+            <div className="min-w-0">
+              <dt className="text-xs font-semibold text-[#1E3A8A]">Plan Ends Date</dt>
+              <dd className="mt-0.5 text-sm font-bold text-[#0F172A] flex items-center gap-1.5 flex-wrap">
+                <span>{formatDate(reg.endDate)}</span>
+                {(() => {
+                  const exp = getExpiryDetails(reg.endDate);
+                  if (!exp) return null;
+                  if (exp.isEnded) {
+                    return <span className="text-[11px] font-semibold text-red-700 bg-red-50 px-2 py-0.5 rounded-md ring-1 ring-red-200">Ended</span>;
+                  }
+                  if (exp.isEndingSoon) {
+                    return <span className="text-[11px] font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-md ring-1 ring-amber-200">Ends in {exp.diffDays}d</span>;
+                  }
+                  return <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md ring-1 ring-emerald-200">{exp.diffDays}d left</span>;
+                })()}
+              </dd>
+            </div>
             <Field
               label="Payment"
               value={`${paymentLabel(reg.payment?.method)}${reg.payment?.paidAt ? ` · paid ${formatDate(reg.payment.paidAt)}` : ''}`}
@@ -277,20 +388,50 @@ export default function RegistrationDetailPage({ params }: { params: Promise<{ i
         </div>
       </section>
 
-      {role === 'SUPER_ADMIN' && !cancelled && (
-        <section className="rounded-2xl bg-white ring-1 ring-red-200 p-5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-sm font-semibold text-red-800">Cancel membership</h2>
-            <p className="text-sm text-[#64748B]">Marks the membership cancelled and the payment refunded. Super Admin only.</p>
+      {role === 'SUPER_ADMIN' && (
+        <section className="rounded-2xl bg-white ring-1 ring-red-200 p-5 space-y-4">
+          <div className="flex items-center gap-2 border-b border-red-100 pb-3">
+            <span className="text-red-700 font-bold text-sm tracking-wide uppercase">Danger Zone</span>
+            <span className="text-xs text-[#64748B]">Super Admin only</span>
           </div>
-          <button
-            type="button"
-            onClick={cancelMembership}
-            disabled={!!busy}
-            className="h-9 px-4 rounded-lg text-sm font-medium text-red-700 bg-white ring-1 ring-red-300 hover:bg-red-50 disabled:opacity-60 transition"
-          >
-            {busy === 'cancel' ? 'Cancelling…' : 'Cancel membership'}
-          </button>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-red-900">
+                {cancelled ? 'Permanently Delete Member Record' : 'Delete Member Record'}
+              </h3>
+              <p className="text-xs text-[#64748B] mt-0.5">
+                Permanently deletes this registration, associated payments, and client profile from the database. Irreversible action.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={deleteRecord}
+              disabled={!!busy}
+              className="h-9 px-4 shrink-0 rounded-lg text-sm font-medium text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 transition"
+            >
+              {busy === 'delete' ? 'Deleting…' : 'Permanently delete record'}
+            </button>
+          </div>
+
+          {!cancelled && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-red-50">
+              <div>
+                <h3 className="text-sm font-semibold text-[#0F172A]">Cancel Membership</h3>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Marks the membership cancelled and sets payment status to refunded while preserving record history.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={cancelMembership}
+                disabled={!!busy}
+                className="h-9 px-4 shrink-0 rounded-lg text-sm font-medium text-red-700 bg-white ring-1 ring-red-300 hover:bg-red-50 disabled:opacity-60 transition"
+              >
+                {busy === 'cancel' ? 'Cancelling…' : 'Cancel membership'}
+              </button>
+            </div>
+          )}
         </section>
       )}
 

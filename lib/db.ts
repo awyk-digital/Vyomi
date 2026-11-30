@@ -814,6 +814,42 @@ class Database {
     return true;
   }
 
+  deleteRegistration(regId: string, adminId?: string, adminName?: string, reason?: string): boolean {
+    const regIndex = this.data.registrations.findIndex((r) => r.id === regId || r.reference === regId);
+    if (regIndex === -1) return false;
+
+    const reg = this.data.registrations[regIndex];
+    const clientId = reg.clientId;
+    const ref = reg.reference;
+    const id = reg.id;
+
+    // Remove registration
+    this.data.registrations.splice(regIndex, 1);
+
+    // Remove associated payments
+    this.data.payments = this.data.payments.filter((p) => p.registrationId !== id);
+
+    // Check if client has any remaining registrations
+    const otherRegs = this.data.registrations.some((r) => r.clientId === clientId);
+    if (!otherRegs) {
+      this.data.clients = this.data.clients.filter((c) => c.id !== clientId);
+    }
+
+    if (adminId && adminName) {
+      this.logAudit({
+        adminId,
+        adminName,
+        action: 'REGISTRATION_DELETED',
+        entityType: 'REGISTRATION',
+        entityId: id,
+        details: { reference: ref, reason: reason || 'Permanently deleted by admin' },
+      });
+    }
+
+    this.persist();
+    return true;
+  }
+
   // ----------------- AUDIT LOGS -----------------
   logAudit(log: Omit<AuditLog, 'id' | 'createdAt'>): void {
     const entry: AuditLog = {

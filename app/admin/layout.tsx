@@ -151,6 +151,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const navLinks = [
     { label: 'Dashboard', href: '/admin', icon: 'M3 12l9-8 9 8M5 10v10h14V10' },
     { label: 'Members', href: '/admin/registrations', icon: 'M16 19v-1a4 4 0 00-4-4H7a4 4 0 00-4 4v1M9.5 10a3 3 0 100-6 3 3 0 000 6M21 19v-1a4 4 0 00-3-3.87M16 4.13a3 3 0 010 5.74' },
+    { label: 'Plan Expiries', href: '/admin/expiries', icon: 'M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z' },
     { label: 'Payments', href: '/admin/payments', icon: 'M3 7h18v10H3zM3 11h18' },
     { label: 'Plans', href: '/admin/packages', icon: 'M20 12l-8 8-9-9V3h8l9 9zM7.5 7.5h.01' },
     ...(isSuper
