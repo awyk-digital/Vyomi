@@ -16,11 +16,11 @@ export async function GET(
         .select(`
           reference,
           status,
-          member_code,
+          package_name,
           preferred_slot,
           start_date,
           end_date,
-          total_amount_inr,
+          amount_inr,
           clients (
             full_name,
             phone,
@@ -34,7 +34,7 @@ export async function GET(
           payments (
             status,
             method,
-            transaction_ref,
+            utr_number,
             paid_at
           )
         `)
@@ -45,21 +45,22 @@ export async function GET(
         const clientData = Array.isArray(reg.clients) ? reg.clients[0] : reg.clients;
         const packageData = Array.isArray(reg.packages) ? reg.packages[0] : reg.packages;
         const paymentData = Array.isArray(reg.payments) ? reg.payments[0] : reg.payments;
+        const amountInr = Number(reg.amount_inr || 0);
 
         return NextResponse.json({
           reference: reg.reference,
           status: reg.status,
-          memberCode: reg.member_code || clientData?.member_code || null,
+          memberCode: clientData?.member_code || null,
           clientName: clientData?.full_name || 'Valued Member',
           clientPhone: clientData?.phone,
           clientEmail: clientData?.email,
-          packageName: packageData?.name || 'Vyomi Membership',
+          packageName: packageData?.name || reg.package_name || 'Vyomi Membership',
           durationDays: packageData?.duration_days || 365,
           preferredSlot: reg.preferred_slot,
           startDate: reg.start_date,
           endDate: reg.end_date,
-          totalPaise: Math.round((reg.total_amount_inr || 0) * 100),
-          totalAmount: reg.total_amount_inr,
+          totalPaise: Math.round(amountInr * 100),
+          totalAmount: amountInr,
           paymentStatus: paymentData?.status || (reg.status === 'CONFIRMED' ? 'PAID' : 'PENDING'),
           paymentMethod: paymentData?.method || 'UPI',
         });

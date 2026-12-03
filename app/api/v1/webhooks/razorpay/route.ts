@@ -41,14 +41,12 @@ export async function POST(req: Request) {
               id,
               reference,
               status,
-              member_code,
               start_date,
               end_date,
               amount_inr,
-              total_amount_inr,
               package_name,
               clients (id, full_name, phone, email, member_code),
-              packages (name, duration_days)
+              packages (name, duration_days, price_inr)
             `
             )
             .eq('reference', registrationRef)
@@ -77,7 +75,7 @@ export async function POST(req: Request) {
               .eq('registration_id', supReg.id);
 
             const amountInr =
-              Number(supReg.total_amount_inr ?? supReg.amount_inr ?? 0) ||
+              Number(supReg.amount_inr ?? 0) ||
               (paymentEntity?.amount ? Number(paymentEntity.amount) / 100 : 0);
 
             if (clientData?.phone) {
@@ -85,12 +83,13 @@ export async function POST(req: Request) {
                 registrationId: supReg.id,
                 registrationRef: supReg.reference,
                 receiptId: receiptNumberFor(supReg.reference),
-                memberCode: supReg.member_code || clientData?.member_code,
+                memberCode: clientData?.member_code || null,
                 memberName: clientData?.full_name || 'Valued Member',
                 phone: clientData.phone,
                 email: clientData?.email,
                 planName: packageData?.name || supReg.package_name || 'Vyomi Membership',
                 durationDays: packageData?.duration_days || 365,
+                planPriceInr: Number(packageData?.price_inr || 0) || undefined,
                 amountInr,
                 paymentMethod: 'RAZORPAY',
                 startDate: supReg.start_date,

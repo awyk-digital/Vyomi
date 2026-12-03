@@ -26,10 +26,10 @@ export async function POST(req: Request) {
           id,
           reference,
           status,
-          member_code,
+          package_name,
           start_date,
           end_date,
-          total_amount_inr,
+          amount_inr,
           clients (
             id,
             full_name,
@@ -39,7 +39,8 @@ export async function POST(req: Request) {
           ),
           packages (
             name,
-            duration_days
+            duration_days,
+            price_inr
           )
         `)
         .eq('reference', registrationRef)
@@ -86,18 +87,23 @@ export async function POST(req: Request) {
         });
       }
 
+      const amountInr = Number(supReg.amount_inr || 0);
+      const memberCode = clientData?.member_code || memReg?.client?.memberCode || null;
+      const planName = packageData?.name || supReg.package_name || 'Vyomi Membership';
+
       if (!isOfflineCash && clientData?.phone) {
         await sendWhatsAppPaymentReceiptOnce({
           registrationId: supReg.id,
           registrationRef: supReg.reference,
           receiptId: receiptNumberFor(supReg.reference),
-          memberCode: supReg.member_code || clientData?.member_code,
+          memberCode,
           memberName: clientData?.full_name || 'Valued Member',
           phone: clientData.phone,
           email: clientData?.email,
-          planName: packageData?.name || 'Vyomi Membership',
+          planName,
           durationDays: packageData?.duration_days || 365,
-          amountInr: Number(supReg.total_amount_inr || 0),
+          planPriceInr: Number(packageData?.price_inr || 0) || undefined,
+          amountInr,
           paymentMethod: method || 'UPI',
           startDate: supReg.start_date,
           endDate: supReg.end_date,
@@ -108,12 +114,12 @@ export async function POST(req: Request) {
       return NextResponse.json({
         status: newStatus,
         reference: supReg.reference,
-        memberCode: supReg.member_code || clientData?.member_code,
+        memberCode,
         clientName: clientData?.full_name,
-        packageName: packageData?.name,
+        packageName: planName,
         startDate: supReg.start_date,
         endDate: supReg.end_date,
-        totalAmount: supReg.total_amount_inr,
+        totalAmount: amountInr,
       });
     }
 
