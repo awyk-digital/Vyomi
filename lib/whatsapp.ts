@@ -1,0 +1,424 @@
+import { db } from '@/lib/db';
+import { supabaseAdmin } from '@/lib/supabase';
+import { generatePdfReceipt, receiptNumberFor } from '@/lib/pdfReceipt';
+import { RECEIPT_LOGO_JPEG } from '@/lib/receiptLogo';
+
+const DEFAULT_API_VERSION = 'v24.0';
+const DEFAULT_TEMPLATE_NAME = 'vyomi_payment_receipt_pdf';
+
+/** In-process lock + cache to prevent duplicate sends during concurrent webhook & verify calls. */
+const inflightReceipts = new Map<string, Promise<WhatsAppReceiptResult>>();
+const completedReceipts = new Map<string, string>();
+
+export interface WhatsAppPaymentReceiptParams {
+  registrationId?: string | null;
+  registrationRef: string;
+  receiptId?: string | null;
+  memberCode?: string | null;
+  memberName: string;
+  phone: string;
+  email?: string | null;
+  planName: string;
+  durationDays?: number;
+  planPriceInr?: number;
+  amountInr: number;
+  paymentMethod?: 'UPI' | 'CASH' | 'RAZORPAY' | 'POS' | 'BANK_TRANSFER' | string;
+  paymentDate?: string | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  utrNumber?: string | null;
+  /** Optional pre-rendered PDF buffer to avoid regenerating twice. */
+  pdfBuffer?: Buffer;
+}
+
+export interface WhatsAppReceiptResult {
+  sent: boolean;
+  skipped?: boolean;
+  reason?: string;
+  messageId?: string | null;
+  mediaId?: string | null;
+  to?: string | null;
+  error?: string;
+}
+
+/**
+ * Normalizes Indian phone numbers to Meta WhatsApp Cloud API format (91XXXXXXXXXX).
+ * Strips spaces, "+", hyphens, and leading zeros; prepends "91" for 10-digit numbers.
+ */
+export function normalizeWhatsAppPhone(rawPhone: string | null | undefined): string | null {
+  const digits = String(rawPhone || '')
+    .replace(/[^\d]/g, '')
+    .replace(/^0+/, '');
+
+  if (!digits) return null;
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 12 && digits.startsWith('91')) return digits;
+  if (digits.length >= 11 && digits.length <= 15) return digits;
+  return null;
+}
+
+/**
+ * Formats paid amount cleanly without currency symbols because `₹` is already in the template.
+ */
+export function formatWhatsAppAmount(amountInr: number | string): string {
+  const cleaned = Number(String(amountInr ?? '0').replace(/[^0-9.]/g, ''));
+  if (!Number.isFinite(cleaned) || cleaned < 0) return '0';
+  return Number.isInteger(cleaned) ? String(cleaned) : String(Number(cleaned.toFixed(2)));
+}
+
+function getWhatsAppConfig() {
+  const accessToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim() || '';
+  const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || '';
+  const apiVersion = process.env.WHATSAPP_API_VERSION?.trim() || DEFAULT_API_VERSION;
+  const templateName = process.env.WHATSAPP_RECEIPT_TEMPLATE?.trim() || DEFAULT_TEMPLATE_NAME;
+
+  return {
+    accessToken,
+    phoneNumberId,
+    apiVersion,
+    templateName,
+    configured: Boolean(accessToken && phoneNumberId),
+  };
+}
+
+/**
+ * Uploads a PDF receipt buffer to Meta Graph API and returns the media ID.
+ */
+export async function uploadWhatsAppMediaPdf(
+  pdfBuffer: Buffer,
+  filename: string
+): Promise<{ mediaId: string }> {
+  const { accessToken, phoneNumberId, apiVersion, configured } = getWhatsAppConfig();
+  if (!configured) {
+    throw new Error('Missing WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID');
+  }
+
+  const form = new FormData();
+  form.append('messaging_product', 'whatsapp');
+  form.append('type', 'application/pdf');
+  form.append('file', new Blob([new Uint8Array(pdfBuffer)], { type: 'application/pdf' }), filename);
+
+  const response = await fetch(`https://graph.facebook.com/${apiVersion}/${phoneNumberId}/media`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: form,
+  });
+
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data?.id) {
+    const errMsg = data?.error?.message || `Media upload failed (HTTP ${response.status})`;
+    throw new Error(errMsg);
+  }
+
+  return { mediaId: String(data.id) };
+}
+
+/**
+ * Sends the approved `vyomi_payment_receipt_pdf` WhatsApp template message with PDF header.
+ */
+export async function sendWhatsAppReceiptTemplate(params: {
+  to: string;
+  mediaId: string;
+  filename: string;
+  memberName: string;
+  amount: string;
+  planName: string;
+  receiptOrMembershipId: string;
+}): Promise<{ messageId: string }> {
+  const { accessToken, phoneNumberId, apiVersion, templateName, configured } = getWhatsAppConfig();
+  if (!configured) {
+    throw new Error('Missing WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID');
+  }
+
+  const payload = {
+    messaging_product: 'whatsapp',
+    recipient_type: 'individual',
+    to: params.to,
+    type: 'template',
+    template: {
+      name: templateName,
+      language: { code: 'en' },
+      components: [
+        {
+          type: 'header',
+          parameters: [
+            {
+              type: 'document',
+              document: {
+                id: params.mediaId,
+                filename: params.filename,
+              },
+            },
+          ],
+        },
+        {
+          type: 'body',
+          parameters: [
+            { type: 'text', text: params.memberName },
+            { type: 'text', text: params.amount },
+            { type: 'text', text: params.planName },
+            { type: 'text', text: params.receiptOrMembershipId },
+          ],
+        },
+      ],
+    },
+  };
+
+  const response = await fetch(`https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(payload),
+  });
+
+  const data = await response.json().catch(() => ({}));
+  const messageId = data?.messages?.[0]?.id;
+
+  if (!response.ok || !messageId) {
+    const errMsg = data?.error?.message || `Template send failed (HTTP ${response.status})`;
+    throw new Error(errMsg);
+  }
+
+  return { messageId: String(messageId) };
+}
+
+async function checkAlreadySentInStorage(
+  registrationRef: string,
+  registrationId?: string | null,
+  receiptId?: string | null
+): Promise<{ sent: boolean; messageId: string | null }> {
+  if (completedReceipts.has(registrationRef)) {
+    return { sent: true, messageId: completedReceipts.get(registrationRef) || null };
+  }
+
+  const localCheck = db.hasWhatsAppReceiptSent(registrationRef);
+  if (localCheck.sent) {
+    if (localCheck.messageId) completedReceipts.set(registrationRef, localCheck.messageId);
+    return localCheck;
+  }
+
+  // Check Supabase payments table (gracefully ignores missing optional columns)
+  if (registrationId) {
+    try {
+      const { data, error } = await supabaseAdmin
+        .from('payments')
+        .select('whatsapp_receipt_sent, whatsapp_message_id')
+        .eq('registration_id', registrationId)
+        .maybeSingle();
+
+      if (!error && data && (data.whatsapp_receipt_sent || data.whatsapp_message_id)) {
+        const msgId = data.whatsapp_message_id || null;
+        if (msgId) completedReceipts.set(registrationRef, msgId);
+        return { sent: true, messageId: msgId };
+      }
+    } catch {
+      // Optional columns may not exist in older schemas; check receipts.payload fallback
+    }
+  }
+
+  // Check Supabase receipts.payload JSONB fallback
+  try {
+    let q = supabaseAdmin.from('receipts').select('payload');
+    q = receiptId ? q.eq('receipt_number', receiptId) : q.eq('registration_reference', registrationRef);
+    const { data, error } = await q.maybeSingle();
+    const p = (!error && data?.payload && typeof data.payload === 'object') ? (data.payload as Record<string, unknown>) : null;
+    if (p && (p.whatsapp_receipt_sent === true || typeof p.whatsapp_message_id === 'string')) {
+      const msgId = typeof p.whatsapp_message_id === 'string' ? p.whatsapp_message_id : null;
+      if (msgId) completedReceipts.set(registrationRef, msgId);
+      return { sent: true, messageId: msgId };
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  return { sent: false, messageId: null };
+}
+
+async function persistWhatsAppReceiptSent(params: {
+  registrationRef: string;
+  registrationId?: string | null;
+  receiptId: string;
+  email?: string | null;
+  messageId: string;
+  to: string;
+}) {
+  completedReceipts.set(params.registrationRef, params.messageId);
+  db.markWhatsAppReceiptSent(params.registrationRef, params.messageId);
+
+  if (params.registrationId) {
+    try {
+      await supabaseAdmin
+        .from('payments')
+        .update({
+          whatsapp_receipt_sent: true,
+          whatsapp_message_id: params.messageId,
+          whatsapp_sent_at: new Date().toISOString(),
+        })
+        .eq('registration_id', params.registrationId);
+    } catch {
+      // Ignore if optional columns are not yet added on payments table
+    }
+  }
+
+  try {
+    const { data: existingReceipt } = await supabaseAdmin
+      .from('receipts')
+      .select('payload')
+      .eq('receipt_number', params.receiptId)
+      .maybeSingle();
+
+    const prevPayload =
+      existingReceipt?.payload && typeof existingReceipt.payload === 'object'
+        ? (existingReceipt.payload as Record<string, unknown>)
+        : {};
+
+    await supabaseAdmin.from('receipts').upsert(
+      {
+        registration_reference: params.registrationRef,
+        client_email: params.email || '',
+        receipt_number: params.receiptId,
+        payload: {
+          ...prevPayload,
+          whatsapp_receipt_sent: true,
+          whatsapp_message_id: params.messageId,
+          whatsapp_to: params.to,
+          whatsapp_sent_at: new Date().toISOString(),
+        },
+      },
+      { onConflict: 'receipt_number' }
+    );
+  } catch {
+    // Non-fatal
+  }
+}
+
+function buildOfficialPdfBuffer(params: WhatsAppPaymentReceiptParams, receiptId: string): Buffer {
+  if (params.pdfBuffer && params.pdfBuffer.length > 0) {
+    return params.pdfBuffer;
+  }
+
+  const today = new Date().toISOString().split('T')[0];
+  const rawMethod = String(params.paymentMethod || 'UPI').toUpperCase();
+  const normalizedMethod: 'UPI' | 'CASH' = rawMethod === 'CASH' ? 'CASH' : 'UPI';
+
+  const doc = generatePdfReceipt({
+    logoDataUrl: RECEIPT_LOGO_JPEG,
+    receiptNumber: receiptId,
+    reference: params.registrationRef,
+    memberCode: params.memberCode || params.registrationRef,
+    clientName: params.memberName || 'Valued Member',
+    phone: params.phone,
+    email: params.email || '',
+    packageName: params.planName || 'Vyomi Membership',
+    durationDays: params.durationDays || 365,
+    timeSlot: '',
+    startDate: params.startDate || today,
+    endDate: params.endDate || new Date(Date.now() + (params.durationDays || 365) * 86400000).toISOString().split('T')[0],
+    amountInr: Number(params.amountInr || 0),
+    planPriceInr: params.planPriceInr,
+    paymentMethod: normalizedMethod,
+    paymentStatus: 'PAID',
+    utrNumber: params.utrNumber || undefined,
+    paymentDate: params.paymentDate ? String(params.paymentDate).split('T')[0] : today,
+  });
+
+  return Buffer.from(doc.output('arraybuffer'));
+}
+
+/**
+ * Idempotently generates the official PDF receipt, uploads it to Meta WhatsApp Cloud API,
+ * and dispatches the `vyomi_payment_receipt_pdf` template message.
+ * Never throws: any error is logged cleanly so payment confirmation never fails.
+ */
+export async function sendWhatsAppPaymentReceiptOnce(
+  params: WhatsAppPaymentReceiptParams
+): Promise<WhatsAppReceiptResult> {
+  const lockKey = params.registrationRef;
+  if (!lockKey) {
+    return { sent: false, skipped: true, reason: 'MISSING_REFERENCE' };
+  }
+
+  const existingInFlight = inflightReceipts.get(lockKey);
+  if (existingInFlight) {
+    return existingInFlight;
+  }
+
+  const task = (async (): Promise<WhatsAppReceiptResult> => {
+    try {
+      const cfg = getWhatsAppConfig();
+      if (!cfg.configured) {
+        console.warn('[WhatsApp Receipt] Skipped: WHATSAPP_ACCESS_TOKEN or WHATSAPP_PHONE_NUMBER_ID not configured.');
+        return { sent: false, skipped: true, reason: 'NOT_CONFIGURED' };
+      }
+
+      const to = normalizeWhatsAppPhone(params.phone);
+      if (!to) {
+        console.warn(`[WhatsApp Receipt] Skipped for ${params.registrationRef}: invalid or missing phone number.`);
+        return { sent: false, skipped: true, reason: 'INVALID_PHONE' };
+      }
+
+      const generatedReceiptId = params.receiptId || receiptNumberFor(params.registrationRef);
+      const receiptOrMembershipId = generatedReceiptId || params.memberCode || params.registrationRef;
+
+      const already = await checkAlreadySentInStorage(
+        params.registrationRef,
+        params.registrationId,
+        generatedReceiptId
+      );
+      if (already.sent) {
+        return {
+          sent: false,
+          skipped: true,
+          reason: 'ALREADY_SENT',
+          messageId: already.messageId,
+          to,
+        };
+      }
+
+      const safeFilenameId = receiptOrMembershipId.replace(/[^A-Za-z0-9_-]/g, '-');
+      const filename = `Vyomi-Receipt-${safeFilenameId}.pdf`;
+      const cleanAmount = formatWhatsAppAmount(params.amountInr);
+      const memberName = (params.memberName || 'Valued Member').trim();
+      const planName = (params.planName || 'Vyomi Membership').trim();
+
+      const pdfBuffer = buildOfficialPdfBuffer(params, generatedReceiptId);
+      const { mediaId } = await uploadWhatsAppMediaPdf(pdfBuffer, filename);
+      const { messageId } = await sendWhatsAppReceiptTemplate({
+        to,
+        mediaId,
+        filename,
+        memberName,
+        amount: cleanAmount,
+        planName,
+        receiptOrMembershipId,
+      });
+
+      await persistWhatsAppReceiptSent({
+        registrationRef: params.registrationRef,
+        registrationId: params.registrationId,
+        receiptId: generatedReceiptId,
+        email: params.email,
+        messageId,
+        to,
+      });
+
+      console.info(
+        `[WhatsApp Receipt] Delivered PDF receipt (${filename}) to ${to} | msgId=${messageId}`
+      );
+      return { sent: true, messageId, mediaId, to };
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.warn(`[WhatsApp Receipt] Failed for ${params.registrationRef} (non-fatal):`, message);
+      return { sent: false, error: message };
+    } finally {
+      inflightReceipts.delete(lockKey);
+    }
+  })();
+
+  inflightReceipts.set(lockKey, task);
+  return task;
+}

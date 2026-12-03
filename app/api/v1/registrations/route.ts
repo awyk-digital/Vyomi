@@ -8,6 +8,7 @@ import { db } from '@/lib/db';
 import { sendMembershipReceiptEmail } from '@/lib/email';
 import { generatePdfReceipt, receiptNumberFor } from '@/lib/pdfReceipt';
 import { RECEIPT_LOGO_JPEG } from '@/lib/receiptLogo';
+import { sendWhatsAppPaymentReceiptOnce } from '@/lib/whatsapp';
 
 export async function POST(req: Request) {
   const staff = await getAdminSession();
@@ -248,6 +249,7 @@ export async function POST(req: Request) {
     }
 
     // 6. Insert Payment in Supabase
+    let pdfBuffer: Buffer | undefined;
     if (registrationId) {
       try {
         await supabaseAdmin.from('payments').insert({
@@ -287,60 +289,72 @@ export async function POST(req: Request) {
           is_emailed: false,
         });
 
-        // Asynchronously dispatch PDF receipt via Resend
-        if (email) try {
-          const pdfDoc = generatePdfReceipt({
-            logoDataUrl: RECEIPT_LOGO_JPEG,
-            planPriceInr: planPriceInr,
-            receiptNumber,
-            reference,
-            memberCode,
-            clientName: fullName,
-            phone,
-            email,
-            packageName: pkg.name,
-            durationDays: pkg.duration_days,
-            timeSlot: '',
-            fitnessGoal,
-            startDate,
-            endDate,
-            amountInr: amountInr,
-            paymentMethod: isCash ? 'CASH' : 'UPI',
-            paymentStatus: regStatus === 'CONFIRMED' ? 'PAID' : 'PENDING_CASH_COLLECTION',
-            utrNumber: utr || undefined,
-            paymentDate: startDate,
-          });
-          const pdfBase64 = Buffer.from(pdfDoc.output('arraybuffer')).toString('base64');
-
-          sendMembershipReceiptEmail({
-            toEmail: email,
-            planPriceInr,
-            clientName: fullName,
-            memberCode,
-            receiptNumber,
-            reference,
-            packageName: pkg.name,
-            amountInr: amountInr,
-            timeSlot: '',
-            fitnessGoal,
-            startDate,
-            endDate,
-            paymentMethod: isCash ? 'CASH' : 'UPI',
-            paymentStatus: regStatus === 'CONFIRMED' ? 'PAID' : 'PENDING_CASH_COLLECTION',
-            utrNumber: utr || undefined,
-            pdfBase64,
-          }).then((res) => {
-            if (res.sent) {
-              supabaseAdmin
-                .from('receipts')
-                .update({ is_emailed: true, emailed_at: new Date().toISOString() })
-                .eq('receipt_number', receiptNumber)
-                .then();
-            }
-          }).catch(console.warn);
-        } catch (pdfErr) {
-          console.warn('PDF email generation notice:', pdfErr);
+        // Generate PDF once for email and/or WhatsApp
+        if (email || (!isCash && phone)) {
+          try {
+            const pdfDoc = generatePdfReceipt({
+              logoDataUrl: RECEIPT_LOGO_JPEG,
+              planPriceInr: planPriceInr,
+              receiptNumber,
+              reference,
+              memberCode,
+              clientName: fullName,
+              phone,
+              email,
+              packageName: pkg.name,
+              durationDays: pkg.duration_days,
+              timeSlot: '',
+              fitnessGoal,
+              startDate,
+              endDate,
+              amountInr: amountInr,
+              paymentMethod: isCash ? 'CASH' : 'UPI',
+              paymentStatus: regStatus === 'CONFIRMED' ? 'PAID' : 'PENDING_CASH_COLLECTION',
+              utrNumber: utr || undefined,
+              paymentDate: startDate,
+            });
+            pdfBuffer = Buffer.from(pdfDoc.output('arraybuffer'));
+          } catch (pdfErr) {
+            console.warn('PDF generation notice:', pdfErr);
+          }
         }
+
+        // Asynchronously dispatch PDF receipt via email
+        if (email && pdfBuffer) {
+          try {
+            const pdfBase64 = pdfBuffer.toString('base64');
+
+            sendMembershipReceiptEmail({
+              toEmail: email,
+              planPriceInr,
+              clientName: fullName,
+              memberCode,
+              receiptNumber,
+              reference,
+              packageName: pkg.name,
+              amountInr: amountInr,
+              timeSlot: '',
+              fitnessGoal,
+              startDate,
+              endDate,
+              paymentMethod: isCash ? 'CASH' : 'UPI',
+              paymentStatus: regStatus === 'CONFIRMED' ? 'PAID' : 'PENDING_CASH_COLLECTION',
+              utrNumber: utr || undefined,
+              pdfBase64,
+            }).then((res) => {
+              if (res.sent) {
+                supabaseAdmin
+                  .from('receipts')
+                  .update({ is_emailed: true, emailed_at: new Date().toISOString() })
+                  .eq('receipt_number', receiptNumber)
+                  .then();
+              }
+            }).catch(console.warn);
+          } catch (pdfErr) {
+            console.warn('PDF email generation notice:', pdfErr);
+          }
+        }
+
       } catch (e) {
         console.warn('Supabase receipt insert error:', e);
       }
@@ -380,6 +394,28 @@ export async function POST(req: Request) {
       });
     } catch (e) {
       console.warn('Local registration mirror failed:', e);
+    }
+
+    // 9. Dispatch WhatsApp PDF receipt when paid via UPI at registration (idempotent, non-fatal)
+    if (!isCash && phone) {
+      await sendWhatsAppPaymentReceiptOnce({
+        registrationId,
+        registrationRef: reference,
+        receiptId: receiptNumber,
+        memberCode,
+        memberName: fullName,
+        phone,
+        email,
+        planName: pkg.name,
+        durationDays: pkg.duration_days,
+        planPriceInr,
+        amountInr,
+        paymentMethod: 'UPI',
+        startDate,
+        endDate,
+        utrNumber: utr || undefined,
+        pdfBuffer,
+      });
     }
 
     await logActivity({

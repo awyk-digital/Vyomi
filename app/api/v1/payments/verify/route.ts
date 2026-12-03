@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { db } from '@/lib/db';
 import { verifyPaymentSignature } from '@/lib/razorpay';
+import { sendWhatsAppPaymentReceiptOnce } from '@/lib/whatsapp';
+import { receiptNumberFor } from '@/lib/pdfReceipt';
 
 export async function POST(req: Request) {
   try {
@@ -68,19 +70,38 @@ export async function POST(req: Request) {
         .update({
           status: payStatus,
           method: method || 'UPI',
-          transaction_ref: utrNumber || razorpay_payment_id || `UPI-${Date.now()}`,
+          utr_number: utrNumber || razorpay_payment_id || `UPI-${Date.now()}`,
           paid_at: isOfflineCash ? null : new Date().toISOString(),
         })
         .eq('registration_id', supReg.id);
 
       // Also ensure memory db is synced if present
       const memReg = db.findRegistrationByRef(registrationRef);
-      if (memReg) {
+      if (memReg && !isOfflineCash) {
         db.confirmPaymentAndRegistration({
           registrationRef,
           paymentId: utrNumber || razorpay_payment_id || `sim_${Date.now()}`,
           signature: razorpay_signature || 'sig_verified_mock',
           method: method || 'UPI',
+        });
+      }
+
+      if (!isOfflineCash && clientData?.phone) {
+        await sendWhatsAppPaymentReceiptOnce({
+          registrationId: supReg.id,
+          registrationRef: supReg.reference,
+          receiptId: receiptNumberFor(supReg.reference),
+          memberCode: supReg.member_code || clientData?.member_code,
+          memberName: clientData?.full_name || 'Valued Member',
+          phone: clientData.phone,
+          email: clientData?.email,
+          planName: packageData?.name || 'Vyomi Membership',
+          durationDays: packageData?.duration_days || 365,
+          amountInr: Number(supReg.total_amount_inr || 0),
+          paymentMethod: method || 'UPI',
+          startDate: supReg.start_date,
+          endDate: supReg.end_date,
+          utrNumber: utrNumber || razorpay_payment_id || null,
         });
       }
 
@@ -165,6 +186,25 @@ export async function POST(req: Request) {
       signature: razorpay_signature || 'sig_verified_mock',
       method: method || 'UPI',
     });
+
+    if (method !== 'CASH' && client.phone) {
+      await sendWhatsAppPaymentReceiptOnce({
+        registrationId: registration.id,
+        registrationRef: registration.reference,
+        receiptId: receiptNumberFor(registration.reference),
+        memberCode,
+        memberName: client.fullName,
+        phone: client.phone,
+        email: client.email,
+        planName: reg.package?.name || 'Vyomi Membership',
+        durationDays: reg.package?.durationDays || 365,
+        amountInr: registration.totalPaise / 100,
+        paymentMethod: method || 'UPI',
+        startDate: registration.startDate,
+        endDate: registration.endDate,
+        utrNumber: utrNumber || razorpay_payment_id || null,
+      });
+    }
 
     return NextResponse.json({
       status: 'CONFIRMED',

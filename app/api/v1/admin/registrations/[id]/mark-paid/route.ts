@@ -5,6 +5,7 @@ import { db, PayMethod } from '@/lib/db';
 import { sendMembershipReceiptEmail } from '@/lib/email';
 import { generatePdfReceipt, receiptNumberFor } from '@/lib/pdfReceipt';
 import { RECEIPT_LOGO_JPEG } from '@/lib/receiptLogo';
+import { sendWhatsAppPaymentReceiptOnce } from '@/lib/whatsapp';
 import { logActivity } from '@/lib/activity';
 
 export async function POST(
@@ -90,38 +91,51 @@ export async function POST(
           })
           .eq('registration_id', reg.id);
 
-        // Client and Package details
         const client = Array.isArray(reg.client) ? reg.client[0] : reg.client;
         const pkg = Array.isArray(reg.package) ? reg.package[0] : reg.package;
         const clientEmail = client?.email;
+        const clientPhone = client?.phone || '';
         const clientName = client?.full_name || 'Valued Member';
         const memberCode = client?.member_code || reg.member_code || `VYO-2026-${reg.reference.slice(-5)}`;
         const packageName = pkg?.name || reg.package_name || 'VIP Membership';
         const receiptNumber = receiptNumberFor(reg.reference);
+        const startDate = reg.start_date || new Date().toISOString().split('T')[0];
+        const endDate = reg.end_date || new Date(Date.now() + 365 * 86400000).toISOString().split('T')[0];
+        const amountInr = Number(reg.amount_inr || 0);
+        const normalizedMethod = String(method || 'CASH').toUpperCase() === 'CASH' ? 'CASH' : 'UPI';
 
-        // Dispatch Digital VIP Card & PDF Receipt to user's Gmail
-        if (clientEmail) {
+        let pdfBuffer: Buffer | undefined;
+        if (clientEmail || clientPhone) {
           try {
             const pdfDoc = generatePdfReceipt({
-            logoDataUrl: RECEIPT_LOGO_JPEG,
-            planPriceInr: Number(pkg?.price_inr || 0) || undefined,
+              logoDataUrl: RECEIPT_LOGO_JPEG,
+              planPriceInr: Number(pkg?.price_inr || 0) || undefined,
               receiptNumber,
               reference: reg.reference,
               memberCode,
               clientName,
-              phone: client?.phone || '',
-              email: clientEmail,
+              phone: clientPhone,
+              email: clientEmail || '',
               packageName,
               durationDays: pkg?.duration_days || 365,
               timeSlot: '',
-              startDate: reg.start_date || new Date().toISOString().split('T')[0],
-              endDate: reg.end_date || new Date(Date.now() + 365 * 86400000).toISOString().split('T')[0],
-              amountInr: Number(reg.amount_inr || 0),
-              paymentMethod: 'CASH',
+              startDate,
+              endDate,
+              amountInr,
+              paymentMethod: normalizedMethod,
               paymentStatus: 'PAID',
               paymentDate: new Date().toISOString().split('T')[0],
             });
-            const pdfBase64 = Buffer.from(pdfDoc.output('arraybuffer')).toString('base64');
+            pdfBuffer = Buffer.from(pdfDoc.output('arraybuffer'));
+          } catch (pdfErr) {
+            console.warn('PDF generation notice on mark-paid:', pdfErr);
+          }
+        }
+
+        // Dispatch Digital VIP Card & PDF Receipt to user's Gmail
+        if (clientEmail && pdfBuffer) {
+          try {
+            const pdfBase64 = pdfBuffer.toString('base64');
 
             sendMembershipReceiptEmail({
               toEmail: clientEmail,
@@ -131,11 +145,11 @@ export async function POST(
               receiptNumber,
               reference: reg.reference,
               packageName,
-              amountInr: Number(reg.amount_inr || 0),
+              amountInr,
               timeSlot: '',
               startDate: reg.start_date,
               endDate: reg.end_date,
-              paymentMethod: 'CASH',
+              paymentMethod: normalizedMethod,
               paymentStatus: 'PAID',
               pdfBase64,
             }).then((res) => {
@@ -157,11 +171,34 @@ export async function POST(
           }
         }
 
+        // Dispatch PDF Receipt to member's WhatsApp (idempotent, non-blocking on error)
+        let whatsappResult = null;
+        if (clientPhone) {
+          whatsappResult = await sendWhatsAppPaymentReceiptOnce({
+            registrationId: reg.id,
+            registrationRef: reg.reference,
+            receiptId: receiptNumber,
+            memberCode,
+            memberName: clientName,
+            phone: clientPhone,
+            email: clientEmail,
+            planName: packageName,
+            durationDays: pkg?.duration_days || 365,
+            planPriceInr: Number(pkg?.price_inr || 0) || undefined,
+            amountInr,
+            paymentMethod: method || 'CASH',
+            startDate,
+            endDate,
+            pdfBuffer,
+          });
+        }
+
         return NextResponse.json({
           success: true,
           memberCode,
           status: 'CONFIRMED',
           emailedTo: clientEmail,
+          whatsappSent: Boolean(whatsappResult?.sent),
         });
       }
     } catch (supErr) {
@@ -189,10 +226,30 @@ export async function POST(
       details: { method, memberCode: result.memberCode, amount: reg.totalPaise / 100 },
     });
 
+    let whatsappResult = null;
+    if (result.client?.phone) {
+      whatsappResult = await sendWhatsAppPaymentReceiptOnce({
+        registrationId: reg.id,
+        registrationRef: reg.reference,
+        receiptId: receiptNumberFor(reg.reference),
+        memberCode: result.memberCode,
+        memberName: result.client.fullName,
+        phone: result.client.phone,
+        email: result.client.email,
+        planName: reg.package?.name || 'Vyomi Membership',
+        durationDays: reg.package?.durationDays || 365,
+        amountInr: reg.totalPaise / 100,
+        paymentMethod: method,
+        startDate: result.registration.startDate,
+        endDate: result.registration.endDate,
+      });
+    }
+
     return NextResponse.json({
       success: true,
       memberCode: result.memberCode,
       status: 'CONFIRMED',
+      whatsappSent: Boolean(whatsappResult?.sent),
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Mark paid failed';

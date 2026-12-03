@@ -103,6 +103,9 @@ export interface Payment {
   failureReason: string | null;
   refundedPaise: number;
   paidAt: string | null;
+  whatsappReceiptSent?: boolean;
+  whatsappMessageId?: string | null;
+  whatsappSentAt?: string | null;
   createdAt: string;
 }
 
@@ -1013,6 +1016,29 @@ class Database {
       pageSize,
       totalPages: Math.ceil(total / pageSize),
     };
+  }
+
+  hasWhatsAppReceiptSent(registrationRef: string): { sent: boolean; messageId: string | null } {
+    const reg = this.data.registrations.find((r) => r.reference === registrationRef || r.id === registrationRef);
+    if (!reg) return { sent: false, messageId: null };
+    const payment = this.data.payments.find((p) => p.registrationId === reg.id);
+    if (!payment) return { sent: false, messageId: null };
+    return {
+      sent: Boolean(payment.whatsappReceiptSent || payment.whatsappMessageId),
+      messageId: payment.whatsappMessageId || null,
+    };
+  }
+
+  markWhatsAppReceiptSent(registrationRef: string, messageId: string): void {
+    const reg = this.data.registrations.find((r) => r.reference === registrationRef || r.id === registrationRef);
+    if (!reg) return;
+    const payment = this.data.payments.find((p) => p.registrationId === reg.id);
+    if (payment) {
+      payment.whatsappReceiptSent = true;
+      payment.whatsappMessageId = messageId;
+      payment.whatsappSentAt = new Date().toISOString();
+      this.persist();
+    }
   }
 
   // ----------------- QUERY PAYMENTS -----------------
