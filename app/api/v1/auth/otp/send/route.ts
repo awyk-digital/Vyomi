@@ -2,18 +2,17 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getAdminSession } from '@/lib/auth';
 import { sendRealTelecomSms } from '@/lib/sms';
+import { sendWhatsAppOtp } from '@/lib/whatsapp';
 import { minimothEnabled, minimothSendOtp, minimothMessage } from '@/lib/minimoth';
+import {
+  checkPhoneAlreadyRegistered,
+  DUPLICATE_PHONE_MESSAGE,
+  normalizeIndianMobile,
+} from '@/lib/registrationPhone';
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_GAP_MS = 30 * 1000;
 const MAX_PER_15_MIN = 5;
-
-function cleanPhone(raw: unknown): string {
-  let phone = String(raw || '').replace(/\D/g, '');
-  if (phone.length > 10 && phone.startsWith('91')) phone = phone.slice(2);
-  else if (phone.length === 11 && phone.startsWith('0')) phone = phone.slice(1);
-  return phone;
-}
 
 /** Send a 6-digit code to the member's mobile. Staff only, rate limited. */
 export async function POST(req: Request) {
@@ -24,11 +23,19 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const phone = cleanPhone(body.phone);
+    const phone = normalizeIndianMobile(body.phone);
     if (!/^[6-9]\d{9}$/.test(phone)) {
       return NextResponse.json(
         { error: { code: 'INVALID_PHONE', message: 'Enter a valid 10-digit mobile number.' } },
         { status: 400 }
+      );
+    }
+
+    const existing = await checkPhoneAlreadyRegistered(phone);
+    if (existing.exists) {
+      return NextResponse.json(
+        { error: { code: 'DUPLICATE_PHONE', message: DUPLICATE_PHONE_MESSAGE } },
+        { status: 409 }
       );
     }
 
@@ -85,16 +92,22 @@ export async function POST(req: Request) {
 
     const otpCode = String(Math.floor(100000 + Math.random() * 900000));
     const smsResult = await sendRealTelecomSms({ phone, otp: otpCode });
+    const waResult = !smsResult.sent
+      ? await sendWhatsAppOtp({ phone, otp: otpCode })
+      : { sent: false, usedTemplate: false };
+
+    const delivered = smsResult.sent || waResult.sent;
+    const provider = smsResult.sent ? smsResult.provider : waResult.sent ? 'WHATSAPP' : smsResult.provider;
 
     const devMode = process.env.NODE_ENV !== 'production';
-    if (!smsResult.sent && !devMode) {
+    if (!delivered && !devMode) {
       return NextResponse.json(
         {
           error: {
             code: 'SMS_FAILED',
             message: smsResult.error
-              ? `SMS could not be sent: ${smsResult.error}`
-              : 'SMS could not be sent. Please try again in a minute.',
+              ? `OTP could not be sent: ${smsResult.error}`
+              : 'OTP could not be sent. Please try again in a minute.',
           },
         },
         { status: 502 }
@@ -112,15 +125,23 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: { code: 'DB_ERROR', message: 'Could not save the code. Please retry.' } }, { status: 500 });
     }
 
+    const message = smsResult.sent
+      ? `Code sent via SMS to +91 ${phone}`
+      : waResult.sent
+      ? waResult.usedTemplate
+        ? `OTP sent to WhatsApp +91 ${phone}`
+        : `OTP sent on WhatsApp to +91 ${phone} (if not received, send "Hi" once to +91 99481 80333 and click Resend)`
+      : `Code generated for +91 ${phone} (no live SMS/WhatsApp provider available)`;
+
     return NextResponse.json({
       success: true,
-      message: smsResult.sent ? `Code sent to +91 ${phone}` : `Code generated for +91 ${phone} (no SMS provider on this computer)`,
-      realSmsDispatched: smsResult.sent,
-      provider: smsResult.provider,
+      message,
+      realSmsDispatched: delivered,
+      provider,
       expiresInSeconds: OTP_TTL_MS / 1000,
       resendInSeconds: RESEND_GAP_MS / 1000,
-      // Only on a developer machine with no SMS provider, so testing is never blocked
-      ...(devMode && !smsResult.sent ? { devOtp: otpCode } : {}),
+      // Only if neither SMS nor WhatsApp delivered on a developer machine
+      ...(devMode && !delivered ? { devOtp: otpCode } : {}),
     });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'Failed to send code';

@@ -114,6 +114,14 @@ function cardArtFor(tierUpper: string): string {
   return '/img/cards/card-regular.webp';
 }
 
+function cardNameSizeClass(len: number): string {
+  if (len <= 16) return 'text-[5.6cqw] leading-[1.12] tracking-[0.04em]';
+  if (len <= 22) return 'text-[4.6cqw] leading-[1.14] tracking-[0.03em]';
+  if (len <= 28) return 'text-[3.9cqw] leading-[1.15] tracking-[0.025em]';
+  if (len <= 36) return 'text-[3.3cqw] leading-[1.18] tracking-[0.02em]';
+  return 'text-[2.75cqw] leading-[1.2] tracking-[0.015em]';
+}
+
 export function VipMembershipCard({
   clientName,
   packageName,
@@ -138,9 +146,11 @@ export function VipMembershipCard({
       <Image src={cardArtFor(tier)} alt={`Vyomi ${tier} membership card`} fill unoptimized priority className="object-cover select-none" />
 
       {/* Member name (or "V CLUB MEMBER" until a name is typed) */}
-      <div className="absolute left-[5.8%] right-[8%] top-[40%]">
+      <div className="absolute left-[5.8%] right-[8%] top-[39%]">
         <span className="block text-[2.4cqw] font-medium tracking-[0.3em] text-white/80">MEMBER</span>
-        <span className="block mt-[1.2cqw] text-[5.6cqw] leading-none font-semibold tracking-[0.04em] truncate [text-shadow:0_2px_8px_rgba(0,0,0,0.35)]">
+        <span
+          className={`block mt-[1.1cqw] font-semibold whitespace-normal break-words [overflow-wrap:anywhere] [text-shadow:0_2px_8px_rgba(0,0,0,0.35)] ${cardNameSizeClass(hasName ? typed.length : 13)}`}
+        >
           {hasName ? (
             typed.toUpperCase()
           ) : (

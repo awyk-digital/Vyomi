@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase';
-import { generatePdfReceipt, receiptNumberFor } from '@/lib/pdfReceipt';
+import { receiptNumberFor } from '@/lib/pdfReceipt';
+import { generateOfficialPdfWithCard } from '@/lib/serverPdfReceipt';
 import { RECEIPT_LOGO_JPEG } from '@/lib/receiptLogo';
 import { sendMembershipReceiptEmail } from '@/lib/email';
 import { sendWhatsAppPaymentReceiptOnce } from '@/lib/whatsapp';
@@ -97,11 +98,12 @@ export async function POST(
     const endDate = reg.end_date || new Date(Date.now() + 365 * 86400000).toISOString().split('T')[0];
     const normalizedMethod = payment?.method === 'CASH' ? 'CASH' : 'UPI';
 
-    // 2. Generate PDF Buffer & Base64 Attachment
+    // 2. Generate PDF Buffer (Receipt + Membership Card) & Base64 Attachment
     let pdfBuffer: Buffer | undefined = undefined;
     let pdfBase64: string | undefined = undefined;
+    let cardPngBuffer: Buffer | null = null;
     try {
-      const pdfDoc = generatePdfReceipt({
+      const generated = await generateOfficialPdfWithCard({
         logoDataUrl: RECEIPT_LOGO_JPEG,
         planPriceInr: Number(pkg?.price_inr || 0) || undefined,
         receiptNumber: receiptNum,
@@ -122,8 +124,9 @@ export async function POST(
         utrNumber: payment?.utr_number || undefined,
         paymentDate: reg.created_at ? new Date(reg.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
       });
-      pdfBuffer = Buffer.from(pdfDoc.output('arraybuffer'));
+      pdfBuffer = generated.pdfBuffer;
       pdfBase64 = pdfBuffer.toString('base64');
+      cardPngBuffer = generated.cardPng;
     } catch (pdfErr) {
       console.warn('PDF generation notice:', pdfErr);
     }
@@ -171,6 +174,7 @@ export async function POST(
             utrNumber: payment?.utr_number || undefined,
             paymentDate: reg.created_at ? new Date(reg.created_at).toISOString().split('T')[0] : undefined,
             pdfBuffer,
+            cardPngBuffer,
           })
         : { sent: false, skipped: true };
 

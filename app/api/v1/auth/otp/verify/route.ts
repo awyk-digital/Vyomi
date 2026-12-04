@@ -2,15 +2,13 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { getAdminSession } from '@/lib/auth';
 import { minimothEnabled, minimothVerifyOtp, minimothMessage } from '@/lib/minimoth';
+import {
+  checkPhoneAlreadyRegistered,
+  DUPLICATE_PHONE_MESSAGE,
+  normalizeIndianMobile,
+} from '@/lib/registrationPhone';
 
 const MAX_ATTEMPTS = 5;
-
-function cleanPhone(raw: unknown): string {
-  let phone = String(raw || '').replace(/\D/g, '');
-  if (phone.length > 10 && phone.startsWith('91')) phone = phone.slice(2);
-  else if (phone.length === 11 && phone.startsWith('0')) phone = phone.slice(1);
-  return phone;
-}
 
 /** Check the 6-digit code for a mobile number. Staff only, max 5 tries per code. */
 export async function POST(req: Request) {
@@ -21,12 +19,20 @@ export async function POST(req: Request) {
 
   try {
     const body = await req.json().catch(() => ({}));
-    const phone = cleanPhone(body.phone);
+    const phone = normalizeIndianMobile(body.phone);
     const code = String(body.code || body.otp || '').replace(/\D/g, '');
     if (!/^[6-9]\d{9}$/.test(phone) || code.length !== 6) {
       return NextResponse.json(
         { error: { code: 'MISSING_DATA', message: 'Enter the 6-digit code.' } },
         { status: 400 }
+      );
+    }
+
+    const existing = await checkPhoneAlreadyRegistered(phone);
+    if (existing.exists) {
+      return NextResponse.json(
+        { verified: false, error: { code: 'DUPLICATE_PHONE', message: DUPLICATE_PHONE_MESSAGE } },
+        { status: 409 }
       );
     }
 

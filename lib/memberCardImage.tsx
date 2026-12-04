@@ -24,7 +24,8 @@ export async function renderMemberCardPng(opts: {
         : 'REGULAR';
 
   const name = (opts.name || '').trim().toUpperCase();
-  const nameSize = name.length > 28 ? 40 : name.length > 22 ? 48 : 58;
+  const nameSize =
+    name.length > 48 ? 28 : name.length > 36 ? 33 : name.length > 28 ? 39 : name.length > 22 ? 46 : 56;
 
   const parts = String(opts.memberCode || '').split(/\s*[-·]\s*/).filter(Boolean);
   const head = parts.slice(0, -1).join(' · ');
@@ -41,14 +42,18 @@ export async function renderMemberCardPng(opts: {
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={CARD_ART[tier]} width={W} height={H} style={{ position: 'absolute', left: 0, top: 0 }} alt="" />
 
-        <div style={{ position: 'absolute', left: 58, top: 250, display: 'flex', flexDirection: 'column', width: 860 }}>
+        <div style={{ position: 'absolute', left: 58, top: 244, display: 'flex', flexDirection: 'column', width: 862 }}>
           <div style={{ fontSize: 24, letterSpacing: 7, color: 'rgba(255,255,255,0.82)' }}>MEMBER</div>
           <div
             style={{
               fontSize: nameSize,
-              letterSpacing: 2,
+              lineHeight: 1.15,
+              letterSpacing: name.length > 30 ? 1 : 2,
               marginTop: 10,
               display: 'flex',
+              flexWrap: 'wrap',
+              maxWidth: 862,
+              wordBreak: 'break-word',
               textShadow: '0 2px 8px rgba(0,0,0,0.4)',
             }}
           >

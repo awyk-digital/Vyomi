@@ -1,6 +1,8 @@
 import { db } from '@/lib/db';
 import { supabaseAdmin } from '@/lib/supabase';
-import { generatePdfReceipt, receiptNumberFor } from '@/lib/pdfReceipt';
+import { receiptNumberFor } from '@/lib/pdfReceipt';
+import { generateOfficialPdfWithCard } from '@/lib/serverPdfReceipt';
+import { renderMemberCardPng } from '@/lib/memberCardImage';
 import { RECEIPT_LOGO_JPEG } from '@/lib/receiptLogo';
 
 const DEFAULT_API_VERSION = 'v24.0';
@@ -29,6 +31,8 @@ export interface WhatsAppPaymentReceiptParams {
   utrNumber?: string | null;
   /** Optional pre-rendered PDF buffer to avoid regenerating twice. */
   pdfBuffer?: Buffer;
+  /** Optional pre-rendered membership card PNG buffer to avoid re-rendering twice. */
+  cardPngBuffer?: Buffer | null;
 }
 
 export interface WhatsAppReceiptResult {
@@ -37,6 +41,8 @@ export interface WhatsAppReceiptResult {
   reason?: string;
   messageId?: string | null;
   mediaId?: string | null;
+  cardImageMessageId?: string | null;
+  cardImageMediaId?: string | null;
   to?: string | null;
   error?: string;
 }
@@ -71,21 +77,24 @@ function getWhatsAppConfig() {
   const phoneNumberId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || '';
   const apiVersion = process.env.WHATSAPP_API_VERSION?.trim() || DEFAULT_API_VERSION;
   const templateName = process.env.WHATSAPP_RECEIPT_TEMPLATE?.trim() || DEFAULT_TEMPLATE_NAME;
+  const cardTemplateName = process.env.WHATSAPP_CARD_TEMPLATE?.trim() || '';
 
   return {
     accessToken,
     phoneNumberId,
     apiVersion,
     templateName,
+    cardTemplateName,
     configured: Boolean(accessToken && phoneNumberId),
   };
 }
 
 /**
- * Uploads a PDF receipt buffer to Meta Graph API and returns the media ID.
+ * Uploads a media buffer (PDF or PNG) to Meta Graph API and returns the media ID.
  */
-export async function uploadWhatsAppMediaPdf(
-  pdfBuffer: Buffer,
+async function uploadWhatsAppMedia(
+  buffer: Buffer,
+  mimeType: string,
   filename: string
 ): Promise<{ mediaId: string }> {
   const { accessToken, phoneNumberId, apiVersion, configured } = getWhatsAppConfig();
@@ -95,8 +104,8 @@ export async function uploadWhatsAppMediaPdf(
 
   const form = new FormData();
   form.append('messaging_product', 'whatsapp');
-  form.append('type', 'application/pdf');
-  form.append('file', new Blob([new Uint8Array(pdfBuffer)], { type: 'application/pdf' }), filename);
+  form.append('type', mimeType);
+  form.append('file', new Blob([new Uint8Array(buffer)], { type: mimeType }), filename);
 
   const response = await fetch(`https://graph.facebook.com/${apiVersion}/${phoneNumberId}/media`, {
     method: 'POST',
@@ -113,6 +122,26 @@ export async function uploadWhatsAppMediaPdf(
   }
 
   return { mediaId: String(data.id) };
+}
+
+/**
+ * Uploads a PDF receipt buffer to Meta Graph API and returns the media ID.
+ */
+export async function uploadWhatsAppMediaPdf(
+  pdfBuffer: Buffer,
+  filename: string
+): Promise<{ mediaId: string }> {
+  return uploadWhatsAppMedia(pdfBuffer, 'application/pdf', filename);
+}
+
+/**
+ * Uploads a PNG card image buffer to Meta Graph API and returns the media ID.
+ */
+export async function uploadWhatsAppMediaImage(
+  pngBuffer: Buffer,
+  filename: string
+): Promise<{ mediaId: string }> {
+  return uploadWhatsAppMedia(pngBuffer, 'image/png', filename);
 }
 
 /**
@@ -296,28 +325,50 @@ async function persistWhatsAppReceiptSent(params: {
   }
 }
 
-function buildOfficialPdfBuffer(params: WhatsAppPaymentReceiptParams, receiptId: string): Buffer {
+async function buildOfficialPdfAndCard(
+  params: WhatsAppPaymentReceiptParams,
+  receiptId: string
+): Promise<{ pdfBuffer: Buffer; cardPng: Buffer | null }> {
+  const today = new Date().toISOString().split('T')[0];
+  const memberCode = params.memberCode || params.registrationRef;
+  const startDate = params.startDate || today;
+  const endDate =
+    params.endDate ||
+    new Date(Date.now() + (params.durationDays || 365) * 86400000).toISOString().split('T')[0];
+
   if (params.pdfBuffer && params.pdfBuffer.length > 0) {
-    return params.pdfBuffer;
+    let cardPng = params.cardPngBuffer ?? null;
+    if (!cardPng) {
+      try {
+        cardPng = await renderMemberCardPng({
+          name: params.memberName || 'Valued Member',
+          memberCode,
+          endDate,
+          packageName: params.planName || 'Vyomi Membership',
+        });
+      } catch {
+        cardPng = null;
+      }
+    }
+    return { pdfBuffer: params.pdfBuffer, cardPng };
   }
 
-  const today = new Date().toISOString().split('T')[0];
   const rawMethod = String(params.paymentMethod || 'UPI').toUpperCase();
   const normalizedMethod: 'UPI' | 'CASH' = rawMethod === 'CASH' ? 'CASH' : 'UPI';
 
-  const doc = generatePdfReceipt({
+  return generateOfficialPdfWithCard({
     logoDataUrl: RECEIPT_LOGO_JPEG,
     receiptNumber: receiptId,
     reference: params.registrationRef,
-    memberCode: params.memberCode || params.registrationRef,
+    memberCode,
     clientName: params.memberName || 'Valued Member',
     phone: params.phone,
     email: params.email || '',
     packageName: params.planName || 'Vyomi Membership',
     durationDays: params.durationDays || 365,
     timeSlot: '',
-    startDate: params.startDate || today,
-    endDate: params.endDate || new Date(Date.now() + (params.durationDays || 365) * 86400000).toISOString().split('T')[0],
+    startDate,
+    endDate,
     amountInr: Number(params.amountInr || 0),
     planPriceInr: params.planPriceInr,
     paymentMethod: normalizedMethod,
@@ -325,8 +376,86 @@ function buildOfficialPdfBuffer(params: WhatsAppPaymentReceiptParams, receiptId:
     utrNumber: params.utrNumber || undefined,
     paymentDate: params.paymentDate ? String(params.paymentDate).split('T')[0] : today,
   });
+}
 
-  return Buffer.from(doc.output('arraybuffer'));
+/**
+ * Sends the Digital Membership Card PNG via WhatsApp using an optional image template
+ * (`WHATSAPP_CARD_TEMPLATE`) or a direct image message inside an active 24h window.
+ * Never throws so the main receipt delivery always remains unaffected.
+ */
+async function sendWhatsAppCardImageBestEffort(params: {
+  to: string;
+  cardPng: Buffer;
+  filename: string;
+  memberName: string;
+  planName: string;
+  memberCode: string;
+}): Promise<{ mediaId: string; messageId: string } | null> {
+  const { accessToken, phoneNumberId, apiVersion, cardTemplateName } = getWhatsAppConfig();
+  try {
+    const { mediaId } = await uploadWhatsAppMediaImage(params.cardPng, params.filename);
+
+    const payload = cardTemplateName
+      ? {
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: params.to,
+          type: 'template',
+          template: {
+            name: cardTemplateName,
+            language: { code: 'en' },
+            components: [
+              {
+                type: 'header',
+                parameters: [{ type: 'image', image: { id: mediaId } }],
+              },
+              {
+                type: 'body',
+                parameters: [
+                  { type: 'text', text: params.memberName },
+                  { type: 'text', text: params.planName },
+                  { type: 'text', text: params.memberCode },
+                ],
+              },
+            ],
+          },
+        }
+      : {
+          messaging_product: 'whatsapp',
+          recipient_type: 'individual',
+          to: params.to,
+          type: 'image',
+          image: {
+            id: mediaId,
+            caption: `Welcome to Vyomi Fitness Club, ${params.memberName}! Here is your official ${params.planName} Card (${params.memberCode}).`,
+          },
+        };
+
+    const response = await fetch(`https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    const messageId = data?.messages?.[0]?.id;
+    if (!response.ok || !messageId) {
+      const errMsg = data?.error?.message || `HTTP ${response.status}`;
+      console.info(
+        `[WhatsApp Card Pic] Standalone image not sent (${errMsg}); card image is included inside the PDF.`
+      );
+      return null;
+    }
+
+    return { mediaId, messageId: String(messageId) };
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.info(`[WhatsApp Card Pic] Non-fatal image skip (${message}); card image is included inside the PDF.`);
+    return null;
+  }
 }
 
 /**
@@ -385,7 +514,7 @@ export async function sendWhatsAppPaymentReceiptOnce(
       const memberName = (params.memberName || 'Valued Member').trim();
       const planName = (params.planName || 'Vyomi Membership').trim();
 
-      const pdfBuffer = buildOfficialPdfBuffer(params, generatedReceiptId);
+      const { pdfBuffer, cardPng } = await buildOfficialPdfAndCard(params, generatedReceiptId);
       const { mediaId } = await uploadWhatsAppMediaPdf(pdfBuffer, filename);
       const { messageId } = await sendWhatsAppReceiptTemplate({
         to,
@@ -406,10 +535,28 @@ export async function sendWhatsAppPaymentReceiptOnce(
         to,
       });
 
+      const cardResult = cardPng
+        ? await sendWhatsAppCardImageBestEffort({
+            to,
+            cardPng,
+            filename: `Vyomi-Card-${safeFilenameId}.png`,
+            memberName,
+            planName,
+            memberCode: params.memberCode || params.registrationRef,
+          })
+        : null;
+
       console.info(
-        `[WhatsApp Receipt] Delivered PDF receipt (${filename}) to ${to} | msgId=${messageId}`
+        `[WhatsApp Receipt] Delivered PDF receipt + card (${filename}) to ${to} | msgId=${messageId}`
       );
-      return { sent: true, messageId, mediaId, to };
+      return {
+        sent: true,
+        messageId,
+        mediaId,
+        cardImageMessageId: cardResult?.messageId || null,
+        cardImageMediaId: cardResult?.mediaId || null,
+        to,
+      };
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : String(err);
       console.warn(`[WhatsApp Receipt] Failed for ${params.registrationRef} (non-fatal):`, message);
@@ -421,4 +568,80 @@ export async function sendWhatsAppPaymentReceiptOnce(
 
   inflightReceipts.set(lockKey, task);
   return task;
+}
+
+/**
+ * Sends a 6-digit verification OTP to the member's WhatsApp number via
+ * `WHATSAPP_OTP_TEMPLATE` (if configured) or a direct message inside an active 24h session.
+ */
+export async function sendWhatsAppOtp(params: {
+  phone: string;
+  otp: string;
+}): Promise<{ sent: boolean; usedTemplate: boolean; messageId?: string; error?: string }> {
+  const { accessToken, phoneNumberId, apiVersion, configured } = getWhatsAppConfig();
+  if (!configured) {
+    return { sent: false, usedTemplate: false, error: 'WHATSAPP_NOT_CONFIGURED' };
+  }
+
+  const to = normalizeWhatsAppPhone(params.phone);
+  if (!to) {
+    return { sent: false, usedTemplate: false, error: 'INVALID_PHONE' };
+  }
+
+  const otpTemplateName = process.env.WHATSAPP_OTP_TEMPLATE?.trim() || '';
+  const payload = otpTemplateName
+    ? {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to,
+        type: 'template',
+        template: {
+          name: otpTemplateName,
+          language: { code: 'en' },
+          components: [
+            {
+              type: 'body',
+              parameters: [{ type: 'text', text: params.otp }],
+            },
+          ],
+        },
+      }
+    : {
+        messaging_product: 'whatsapp',
+        recipient_type: 'individual',
+        to,
+        type: 'text',
+        text: {
+          body: `Your Vyomi Fitness Club verification code is *${params.otp}*. Valid for 5 minutes. Do not share this code.`,
+        },
+      };
+
+  try {
+    const response = await fetch(`https://graph.facebook.com/${apiVersion}/${phoneNumberId}/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const data = await response.json().catch(() => ({}));
+    const messageId = data?.messages?.[0]?.id;
+    if (!response.ok || !messageId) {
+      return {
+        sent: false,
+        usedTemplate: Boolean(otpTemplateName),
+        error: data?.error?.message || `HTTP ${response.status}`,
+      };
+    }
+
+    return { sent: true, usedTemplate: Boolean(otpTemplateName), messageId: String(messageId) };
+  } catch (err: unknown) {
+    return {
+      sent: false,
+      usedTemplate: Boolean(otpTemplateName),
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
 }

@@ -4,6 +4,12 @@ import { supabaseAdmin } from '@/lib/supabase';
 import { db } from '@/lib/db';
 import { logActivity } from '@/lib/activity';
 import { signedPhotoUrls } from '@/lib/memberPhoto';
+import {
+  checkEmailAlreadyRegistered,
+  checkPhoneAlreadyRegistered,
+  DUPLICATE_EMAIL_MESSAGE,
+  DUPLICATE_PHONE_MESSAGE,
+} from '@/lib/registrationPhone';
 
 export async function GET(
   _req: Request,
@@ -164,12 +170,22 @@ export async function PATCH(
   if (body.phone !== undefined) {
     const phone = clean(body.phone).replace(/\D/g, '');
     if (phone.length !== 10) return NextResponse.json({ error: { code: 'INVALID', message: 'Mobile number must be 10 digits.' } }, { status: 400 });
+    const phoneCheck = await checkPhoneAlreadyRegistered(phone);
+    if (phoneCheck.exists && phoneCheck.existingClientId !== reg.client_id) {
+      return NextResponse.json({ error: { code: 'DUPLICATE_PHONE', message: DUPLICATE_PHONE_MESSAGE } }, { status: 409 });
+    }
     clientUpdate.phone = phone;
   }
   if (body.email !== undefined) {
     const email = clean(body.email).toLowerCase();
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json({ error: { code: 'INVALID', message: 'Email address is not valid.' } }, { status: 400 });
+    }
+    if (email) {
+      const emailCheck = await checkEmailAlreadyRegistered(email, reg.client_id);
+      if (emailCheck.exists) {
+        return NextResponse.json({ error: { code: 'DUPLICATE_EMAIL', message: DUPLICATE_EMAIL_MESSAGE } }, { status: 409 });
+      }
     }
     clientUpdate.email = email || null;
   }
@@ -187,8 +203,13 @@ export async function PATCH(
     clientUpdate.updated_at = new Date().toISOString();
     const { error } = await supabaseAdmin.from('clients').update(clientUpdate).eq('id', reg.client_id);
     if (error) {
-      const msg = error.code === '23505' ? 'Another member already uses this mobile number.' : error.message;
-      return NextResponse.json({ error: { code: 'DB_ERROR', message: msg } }, { status: 400 });
+      const isDup = error.code === '23505';
+      const msg = isDup
+        ? /email/i.test(error.message || '')
+          ? DUPLICATE_EMAIL_MESSAGE
+          : 'Another member already uses this mobile number.'
+        : error.message;
+      return NextResponse.json({ error: { code: 'DB_ERROR', message: msg } }, { status: isDup ? 409 : 400 });
     }
   }
   if (Object.keys(regUpdate).length) {

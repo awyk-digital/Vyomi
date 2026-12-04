@@ -6,9 +6,18 @@ import { parsePhotoDataUrl, uploadMemberPhoto } from '@/lib/memberPhoto';
 import { supabaseAdmin } from '@/lib/supabase';
 import { db } from '@/lib/db';
 import { sendMembershipReceiptEmail } from '@/lib/email';
-import { generatePdfReceipt, receiptNumberFor } from '@/lib/pdfReceipt';
+import { receiptNumberFor } from '@/lib/pdfReceipt';
+import { generateOfficialPdfWithCard } from '@/lib/serverPdfReceipt';
 import { RECEIPT_LOGO_JPEG } from '@/lib/receiptLogo';
 import { sendWhatsAppPaymentReceiptOnce } from '@/lib/whatsapp';
+import {
+  checkEmailAlreadyRegistered,
+  checkPhoneAlreadyRegistered,
+  DUPLICATE_EMAIL_MESSAGE,
+  DUPLICATE_PHONE_MESSAGE,
+  normalizeEmailAddress,
+  normalizeIndianMobile,
+} from '@/lib/registrationPhone';
 
 export async function POST(req: Request) {
   const staff = await getAdminSession();
@@ -39,8 +48,8 @@ export async function POST(req: Request) {
     const sanitize = (str: string) => (str || '').replace(/<[^>]*>?/gm, '').trim();
 
     const fullName = sanitize(rawFullName || client?.fullName || '');
-    const phone = sanitize(rawPhone || client?.phone || '').replace(/\D/g, '');
-    const email = sanitize(rawEmail || client?.email || '').toLowerCase();
+    const phone = normalizeIndianMobile(sanitize(rawPhone || client?.phone || ''));
+    const email = normalizeEmailAddress(sanitize(rawEmail || client?.email || ''));
     // Time slot is no longer collected; kept only if an older client still sends it
     const slot = sanitize(preferredSlot || client?.preferredSlot || '') || null;
 
@@ -76,6 +85,14 @@ export async function POST(req: Request) {
       );
     }
 
+    const phoneCheck = await checkPhoneAlreadyRegistered(phone);
+    if (phoneCheck.exists) {
+      return NextResponse.json(
+        { error: { code: 'DUPLICATE_PHONE', message: DUPLICATE_PHONE_MESSAGE } },
+        { status: 409 }
+      );
+    }
+
     // Mobile must be OTP-verified (last 30 min) once an SMS provider is set up.
     // Managers/admins may skip it for admin walk-ins.
     const canSkipOtp = body.skipPhoneOtp === true && (staff.role === 'SUPER_ADMIN' || staff.role === 'MANAGER');
@@ -101,6 +118,16 @@ export async function POST(req: Request) {
         { error: { code: 'INVALID_EMAIL', message: 'Please enter a valid email address, or leave it empty.' } },
         { status: 400 }
       );
+    }
+
+    if (email) {
+      const emailCheck = await checkEmailAlreadyRegistered(email);
+      if (emailCheck.exists) {
+        return NextResponse.json(
+          { error: { code: 'DUPLICATE_EMAIL', message: DUPLICATE_EMAIL_MESSAGE } },
+          { status: 409 }
+        );
+      }
     }
 
     // 2. Fetch package from Supabase (or fallback)
@@ -130,7 +157,7 @@ export async function POST(req: Request) {
         id: packageId || 'pkg-vip-1y',
         name: packageId === 'pkg-founding-1y' ? 'Regular Membership' : packageId === 'pkg-vvip-1y' ? 'VVIP Membership' : 'VIP Membership',
         slug: packageId === 'pkg-founding-1y' ? 'regular' : packageId === 'pkg-vvip-1y' ? 'vvip' : 'vip',
-        price_inr: packageId === 'pkg-founding-1y' ? 30000 : packageId === 'pkg-vvip-1y' ? 75000 : 55000,
+        price_inr: packageId === 'pkg-founding-1y' ? 35000 : packageId === 'pkg-vvip-1y' ? 75000 : 60000,
         duration_days: 365,
       };
     }
@@ -173,33 +200,51 @@ export async function POST(req: Request) {
     const regStatus = isCash ? 'PENDING_CASH_COLLECTION' : 'CONFIRMED';
     const payStatus = isCash ? 'PENDING_COLLECTION' : 'PAID';
 
-    // 4. Upsert Client in Supabase
+    // 4. Create Client in Supabase (or reuse an orphaned/cancelled client shell; never overwrite active members)
     let clientId: string | null = null;
 
     try {
-      const { data: clientData, error: clientErr } = await supabaseAdmin
-        .from('clients')
-        .upsert(
-          {
-            full_name: fullName,
-            phone,
-            email,
-            gender,
-            fitness_goal: fitnessGoal,
-            member_code: memberCode,
-            is_phone_verified: true,
-            updated_at: new Date().toISOString(),
-          },
-          { onConflict: 'phone' }
-        )
-        .select('id')
-        .single();
+      const clientPayload = {
+        full_name: fullName,
+        phone,
+        email: email || null,
+        gender,
+        fitness_goal: fitnessGoal,
+        member_code: memberCode,
+        is_phone_verified: true,
+        updated_at: new Date().toISOString(),
+      };
+
+      const { data: clientData, error: clientErr } = phoneCheck.existingClientId
+        ? await supabaseAdmin
+          .from('clients')
+          .update(clientPayload)
+          .eq('id', phoneCheck.existingClientId)
+          .select('id')
+          .single()
+        : await supabaseAdmin
+          .from('clients')
+          .insert(clientPayload)
+          .select('id')
+          .single();
 
       if (clientData) {
         clientId = clientData.id;
       }
       if (clientErr) {
-        console.warn('Supabase client upsert notice:', clientErr);
+        if (clientErr.code === '23505') {
+          const isEmailConflict = /email/i.test(clientErr.message || '');
+          return NextResponse.json(
+            {
+              error: {
+                code: isEmailConflict ? 'DUPLICATE_EMAIL' : 'DUPLICATE_PHONE',
+                message: isEmailConflict ? DUPLICATE_EMAIL_MESSAGE : DUPLICATE_PHONE_MESSAGE,
+              },
+            },
+            { status: 409 }
+          );
+        }
+        console.warn('Supabase client insert notice:', clientErr);
       }
     } catch (e) {
       console.warn('Supabase client error:', e);
@@ -250,6 +295,7 @@ export async function POST(req: Request) {
 
     // 6. Insert Payment in Supabase
     let pdfBuffer: Buffer | undefined;
+    let cardPngBuffer: Buffer | null = null;
     if (registrationId) {
       try {
         await supabaseAdmin.from('payments').insert({
@@ -289,10 +335,10 @@ export async function POST(req: Request) {
           is_emailed: false,
         });
 
-        // Generate PDF once for email and/or WhatsApp
+        // Generate PDF (Receipt + Membership Card) once for email and/or WhatsApp
         if (email || (!isCash && phone)) {
           try {
-            const pdfDoc = generatePdfReceipt({
+            const generated = await generateOfficialPdfWithCard({
               logoDataUrl: RECEIPT_LOGO_JPEG,
               planPriceInr: planPriceInr,
               receiptNumber,
@@ -313,7 +359,8 @@ export async function POST(req: Request) {
               utrNumber: utr || undefined,
               paymentDate: startDate,
             });
-            pdfBuffer = Buffer.from(pdfDoc.output('arraybuffer'));
+            pdfBuffer = generated.pdfBuffer;
+            cardPngBuffer = generated.cardPng;
           } catch (pdfErr) {
             console.warn('PDF generation notice:', pdfErr);
           }
@@ -415,6 +462,7 @@ export async function POST(req: Request) {
         endDate,
         utrNumber: utr || undefined,
         pdfBuffer,
+        cardPngBuffer,
       });
     }
 

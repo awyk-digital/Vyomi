@@ -3,7 +3,8 @@ import { getAdminSession, MANAGEMENT_ROLES } from '@/lib/auth';
 import { supabaseAdmin } from '@/lib/supabase';
 import { db, PayMethod } from '@/lib/db';
 import { sendMembershipReceiptEmail } from '@/lib/email';
-import { generatePdfReceipt, receiptNumberFor } from '@/lib/pdfReceipt';
+import { receiptNumberFor } from '@/lib/pdfReceipt';
+import { generateOfficialPdfWithCard } from '@/lib/serverPdfReceipt';
 import { RECEIPT_LOGO_JPEG } from '@/lib/receiptLogo';
 import { sendWhatsAppPaymentReceiptOnce } from '@/lib/whatsapp';
 import { logActivity } from '@/lib/activity';
@@ -105,9 +106,10 @@ export async function POST(
         const normalizedMethod = String(method || 'CASH').toUpperCase() === 'CASH' ? 'CASH' : 'UPI';
 
         let pdfBuffer: Buffer | undefined;
+        let cardPngBuffer: Buffer | null = null;
         if (clientEmail || clientPhone) {
           try {
-            const pdfDoc = generatePdfReceipt({
+            const generated = await generateOfficialPdfWithCard({
               logoDataUrl: RECEIPT_LOGO_JPEG,
               planPriceInr: Number(pkg?.price_inr || 0) || undefined,
               receiptNumber,
@@ -126,7 +128,8 @@ export async function POST(
               paymentStatus: 'PAID',
               paymentDate: new Date().toISOString().split('T')[0],
             });
-            pdfBuffer = Buffer.from(pdfDoc.output('arraybuffer'));
+            pdfBuffer = generated.pdfBuffer;
+            cardPngBuffer = generated.cardPng;
           } catch (pdfErr) {
             console.warn('PDF generation notice on mark-paid:', pdfErr);
           }
@@ -190,6 +193,7 @@ export async function POST(
             startDate,
             endDate,
             pdfBuffer,
+            cardPngBuffer,
           });
         }
 

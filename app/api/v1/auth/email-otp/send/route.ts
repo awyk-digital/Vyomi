@@ -2,6 +2,11 @@ import { NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/auth';
 import { memoryEmailOtpStore } from '@/lib/otpStore';
 import { sendGmailOtp } from '@/lib/email';
+import {
+  checkEmailAlreadyRegistered,
+  DUPLICATE_EMAIL_MESSAGE,
+  normalizeEmailAddress,
+} from '@/lib/registrationPhone';
 
 export async function POST(req: Request) {
   const staff = await getAdminSession();
@@ -13,13 +18,21 @@ export async function POST(req: Request) {
   }
   try {
     const body = await req.json();
-    const email = String(body.email || '').trim().toLowerCase();
+    const email = normalizeEmailAddress(body.email);
     const clientName = String(body.fullName || body.clientName || 'Valued Member').trim();
 
     if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return NextResponse.json(
         { error: { code: 'INVALID_EMAIL', message: 'Please provide a valid Gmail / Email address.' } },
         { status: 400 }
+      );
+    }
+
+    const emailCheck = await checkEmailAlreadyRegistered(email);
+    if (emailCheck.exists) {
+      return NextResponse.json(
+        { error: { code: 'DUPLICATE_EMAIL', message: DUPLICATE_EMAIL_MESSAGE } },
+        { status: 409 }
       );
     }
 

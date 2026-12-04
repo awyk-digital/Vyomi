@@ -43,7 +43,8 @@ const OFFICIAL_PACKAGES: PackageItem[] = [
     name: 'Regular Membership',
     slug: 'regular',
     durationDays: 365,
-    pricePaise: 3000000, // ₹30,000
+    pricePaise: 3500000, // ₹35,000
+    originalPricePaise: 4500000, // ₹45,000
     benefits: [
       '1 Year Full Gym Access',
       'Italian Panatta Bio-strength Zone',
@@ -56,8 +57,8 @@ const OFFICIAL_PACKAGES: PackageItem[] = [
     name: 'VIP Membership',
     slug: 'vip',
     durationDays: 365,
-    pricePaise: 5500000, // ₹55,000
-    originalPricePaise: 6500000, // ₹65,000
+    pricePaise: 6000000, // ₹60,000
+    originalPricePaise: 7500000, // ₹75,000
     isFeatured: true,
     benefits: [
       '1 Year Full Gym Access',
@@ -73,12 +74,11 @@ const OFFICIAL_PACKAGES: PackageItem[] = [
     slug: 'vvip',
     durationDays: 365,
     pricePaise: 7500000, // ₹75,000
-    originalPricePaise: 9000000, // ₹90,000
+    originalPricePaise: 10000000, // ₹1,00,000
     benefits: [
       '1 Year Full Gym Access',
       'Unlimited Recovery & Wellness Suite',
-      'Zumba & Group Fitness Unlimited',
-      'Official HYROX Training Zone Access',
+      'HYROX & Zumba Group Classes (Limited)',
       'Hydrotherapy Cold Plunge & Cedar Sauna',
       'VIP Locker & Welcome Kit',
     ],
@@ -179,6 +179,96 @@ function RegisterContent() {
   const [otpTimer, setOtpTimer] = useState(0);
   const [phoneOtpEnabled, setPhoneOtpEnabled] = useState(false);
   const [phoneVerified, setPhoneVerified] = useState(false);
+  const [checkingPhone, setCheckingPhone] = useState(false);
+  const [duplicatePhoneError, setDuplicatePhoneError] = useState('');
+  const [duplicateEmailError, setDuplicateEmailError] = useState('');
+
+  // Immediately check if an entered 10-digit mobile number already belongs to a registered member
+  useEffect(() => {
+    const cleanPhone = phone.replace(/\D/g, '');
+    if (!staff || !/^[6-9]\d{9}$/.test(cleanPhone)) {
+      setDuplicatePhoneError('');
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/v1/registrations/check-phone?phone=${encodeURIComponent(cleanPhone)}`,
+          { cache: 'no-store' }
+        );
+        if (cancelled) return;
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.available === false) {
+          const dupMsg =
+            data.message ||
+            'This mobile number is already registered with another member. Please use a different mobile number.';
+          setDuplicatePhoneError(dupMsg);
+          setPhoneVerified(false);
+          setOtpSent(false);
+          setFormErrors((prev) => ({ ...prev, phone: dupMsg }));
+        } else if (res.ok) {
+          setDuplicatePhoneError('');
+          setFormErrors((prev) =>
+            prev.phone && prev.phone.toLowerCase().includes('already registered')
+              ? { ...prev, phone: '' }
+              : prev
+          );
+        }
+      } catch {
+        // Non-fatal; submit & Proceed checks still enforce uniqueness
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [phone, staff]);
+
+  // Immediately check if an entered Gmail / email already belongs to a registered member
+  useEffect(() => {
+    const cleanEmail = email.trim().toLowerCase();
+    if (!staff || !cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setDuplicateEmailError('');
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `/api/v1/registrations/check-email?email=${encodeURIComponent(cleanEmail)}`,
+          { cache: 'no-store' }
+        );
+        if (cancelled) return;
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.available === false) {
+          const dupMsg =
+            data.message ||
+            'This email address is already registered with another member. Please use a different email address, or leave it empty.';
+          setDuplicateEmailError(dupMsg);
+          setEmailVerified(false);
+          setFormErrors((prev) => ({ ...prev, email: dupMsg }));
+        } else if (res.ok) {
+          setDuplicateEmailError('');
+          setFormErrors((prev) =>
+            prev.email && prev.email.toLowerCase().includes('already registered')
+              ? { ...prev, email: '' }
+              : prev
+          );
+        }
+      } catch {
+        // Non-fatal; Proceed & submit checks still enforce uniqueness
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [email, staff]);
 
   // Payment Options (Strictly 2 options: Dynamic UPI QR or Offline Cash)
   const [paymentOption, setPaymentOption] = useState<'UPI' | 'CASH'>('UPI');
@@ -238,7 +328,7 @@ function RegisterContent() {
           if (found) setSelectedPkgId(found.id);
         }
       })
-      .catch(() => {});
+      .catch(() => { });
   }, [urlPkg]);
 
   // Selected package lookup
@@ -265,9 +355,8 @@ function RegisterContent() {
             role="radio"
             aria-checked={on}
             onClick={() => setSelectedPkgId(pkg.id)}
-            className={`h-9 px-3 rounded-lg text-sm whitespace-nowrap transition ${
-              on ? 'bg-[#1E3A8A] text-white font-medium' : 'text-[#475569] hover:text-[#0F172A]'
-            }`}
+            className={`h-9 px-3 rounded-lg text-sm whitespace-nowrap transition ${on ? 'bg-[#1E3A8A] text-white font-medium' : 'text-[#475569] hover:text-[#0F172A]'
+              }`}
           >
             {tierLabel(pkg.name)}
           </button>
@@ -321,13 +410,17 @@ function RegisterContent() {
         return;
       }
       if (!res.ok) {
-        setOtpError(data.error?.message || 'Could not send the code. Please retry.');
+        const msg = data.error?.message || 'Could not send the code. Please retry.';
+        setOtpError(msg);
+        if (data.error?.code === 'DUPLICATE_PHONE') {
+          setFormErrors((prev) => ({ ...prev, phone: msg }));
+        }
         if (data.retryAfter) setOtpTimer(Number(data.retryAfter));
       } else {
         setOtpSent(true);
         setOtpCode('');
         setOtpTimer(Number(data.resendInSeconds) || 30);
-        setOtpMessage(data.devOtp ? `Test code: ${data.devOtp}` : `Code sent to +91 ${cleanPhone}`);
+        setOtpMessage(data.devOtp ? `Test code: ${data.devOtp}` : data.message || `Code sent to +91 ${cleanPhone}`);
         setFormErrors((prev) => ({ ...prev, phone: '' }));
       }
     } catch {
@@ -352,7 +445,14 @@ function RegisterContent() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setOtpError(data.error?.message || 'Wrong code. Please retry.');
+        const msg = data.error?.message || 'Wrong code. Please retry.';
+        setOtpError(msg);
+        if (data.error?.code === 'DUPLICATE_PHONE') {
+          setDuplicatePhoneError(msg);
+          setPhoneVerified(false);
+          setOtpSent(false);
+          setFormErrors((prev) => ({ ...prev, phone: msg }));
+        }
       } else {
         setPhoneVerified(true);
         setOtpSent(false);
@@ -367,7 +467,7 @@ function RegisterContent() {
   };
 
   // Validate Step 2 (Member Details)
-  const handleContinueToPayment = () => {
+  const handleContinueToPayment = async () => {
     setGeneralError('');
     const errors: Record<string, string> = {};
 
@@ -381,6 +481,8 @@ function RegisterContent() {
     const cleanPhone = phone.replace(/\D/g, '');
     if (!cleanPhone || !/^[6-9]\d{9}$/.test(cleanPhone)) {
       errors.phone = 'Valid 10-digit mobile number required starting with 6, 7, 8, or 9.';
+    } else if (duplicatePhoneError) {
+      errors.phone = duplicatePhoneError;
     } else if (phoneOtpEnabled && !phoneVerified) {
       errors.phone = 'Please verify the mobile number with the OTP.';
     }
@@ -388,6 +490,8 @@ function RegisterContent() {
     const cleanEmail = email.trim().toLowerCase();
     if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       errors.email = 'Please enter a valid email address, or leave it empty.';
+    } else if (cleanEmail && duplicateEmailError) {
+      errors.email = duplicateEmailError;
     }
 
     if (!acceptedTerms) {
@@ -398,6 +502,53 @@ function RegisterContent() {
     if (Object.keys(errors).length > 0) {
       setGeneralError('Please fix the highlighted fields.');
       return;
+    }
+
+    // Ensure mobile number and optional email aren't already registered before proceeding to payment
+    setCheckingPhone(true);
+    try {
+      const [phoneRes, emailRes] = await Promise.all([
+        fetch(`/api/v1/registrations/check-phone?phone=${encodeURIComponent(cleanPhone)}`, {
+          cache: 'no-store',
+        }),
+        cleanEmail
+          ? fetch(`/api/v1/registrations/check-email?email=${encodeURIComponent(cleanEmail)}`, {
+            cache: 'no-store',
+          })
+          : Promise.resolve(null),
+      ]);
+
+      if (phoneRes.status === 401 || emailRes?.status === 401) {
+        window.location.replace('/admin/login?next=/register');
+        return;
+      }
+
+      const phoneData = await phoneRes.json().catch(() => ({}));
+      if (phoneRes.ok && phoneData.available === false) {
+        const dupMsg = phoneData.message || 'This mobile number is already registered with another member.';
+        setDuplicatePhoneError(dupMsg);
+        setPhoneVerified(false);
+        setOtpSent(false);
+        setFormErrors((prev) => ({ ...prev, phone: dupMsg }));
+        setGeneralError(dupMsg);
+        return;
+      }
+
+      if (emailRes) {
+        const emailData = await emailRes.json().catch(() => ({}));
+        if (emailRes.ok && emailData.available === false) {
+          const dupMsg = emailData.message || 'This email address is already registered with another member.';
+          setDuplicateEmailError(dupMsg);
+          setEmailVerified(false);
+          setFormErrors((prev) => ({ ...prev, email: dupMsg }));
+          setGeneralError(dupMsg);
+          return;
+        }
+      }
+    } catch {
+      // Backend POST /api/v1/registrations still enforces uniqueness strictly if offline check fails
+    } finally {
+      setCheckingPhone(false);
     }
 
     setCurrentStep(3);
@@ -434,7 +585,15 @@ function RegisterContent() {
 
       const data = await res.json();
       if (!res.ok) {
-        setGeneralError(data.error?.message || 'Registration failed. Please retry.');
+        const msg = data.error?.message || 'Registration failed. Please retry.';
+        if (data.error?.code === 'DUPLICATE_PHONE') {
+          setDuplicatePhoneError(msg);
+          setFormErrors((prev) => ({ ...prev, phone: msg }));
+        } else if (data.error?.code === 'DUPLICATE_EMAIL') {
+          setDuplicateEmailError(msg);
+          setFormErrors((prev) => ({ ...prev, email: msg }));
+        }
+        setGeneralError(msg);
         setSubmittingPayment(false);
         return;
       }
@@ -465,24 +624,29 @@ function RegisterContent() {
     }
   };
 
-  // Download PDF
+  // Download PDF (Page 1 Official Receipt + Page 2 Digital Membership Card)
   const handleDownloadPdf = async () => {
     if (!confirmationData) return;
-    // Logo for the receipt (served from /public, loaded only when needed)
-    let logoDataUrl: string | undefined;
-    try {
-      const blob = await (await fetch('/img/receipt-logo.jpg')).blob();
-      logoDataUrl = await new Promise<string>((resolve, reject) => {
+    const blobToDataUrl = (blob: Blob) =>
+      new Promise<string>((resolve, reject) => {
         const fr = new FileReader();
         fr.onload = () => resolve(String(fr.result));
         fr.onerror = reject;
         fr.readAsDataURL(blob);
       });
-    } catch {
-      logoDataUrl = undefined;
-    }
+
+    const [logoDataUrl, cardImageDataUrl] = await Promise.all([
+      fetch('/img/receipt-logo.jpg')
+        .then((r) => (r.ok ? r.blob().then(blobToDataUrl) : undefined))
+        .catch(() => undefined),
+      fetch(`/api/v1/registrations/${encodeURIComponent(confirmationData.reference)}/card`)
+        .then((r) => (r.ok ? r.blob().then(blobToDataUrl) : undefined))
+        .catch(() => undefined),
+    ]);
+
     const doc = generatePdfReceipt({
       logoDataUrl,
+      cardImageDataUrl,
       planPriceInr: confirmationData.planPrice,
       receiptNumber: receiptNumberFor(confirmationData.reference),
       reference: confirmationData.reference,
@@ -528,83 +692,83 @@ function RegisterContent() {
 
   // Amount with a pencil to type a special price (used on plan and payment steps)
   const amountEditor = (
-              <div className="flex items-center gap-2 sm:mr-auto min-h-[44px]">
-                {editingAmount ? (
-                  <form
-                    className="flex items-center gap-2 w-full"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const v = Math.round(Number(amountDraft));
-                      if (!v || v < 1) {
-                        setGeneralError('Enter an amount of at least ₹1.');
-                        return;
-                      }
-                      if (v > 1000000) {
-                        setGeneralError('Amount cannot be more than ₹10,00,000.');
-                        return;
-                      }
-                      setGeneralError('');
-                      setCustomAmount(String(v));
-                      setEditingAmount(false);
-                    }}
-                  >
-                    <div className="flex items-center h-11 rounded-xl border border-[#1E3A8A] bg-white px-3 focus-within:ring-2 focus-within:ring-[#1E3A8A]/20">
-                      <span className="text-sm text-[#64748B] mr-1">₹</span>
-                      <input
-                        autoFocus
-                        inputMode="numeric"
-                        value={amountDraft}
-                        onChange={(e) => setAmountDraft(e.target.value.replace(/\D/g, '').slice(0, 7))}
-                        placeholder={String(selectedPackage.pricePaise / 100)}
-                        aria-label="Amount to charge in rupees"
-                        className="w-28 text-base font-medium text-[#0F172A] bg-transparent outline-none"
-                      />
-                    </div>
-                    <button type="submit" className="h-11 px-4 rounded-xl text-sm font-medium text-white bg-[#1E3A8A] hover:bg-[#172F73] transition">
-                      Apply
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingAmount(false)}
-                      className="h-11 px-3 rounded-xl text-sm text-[#64748B] hover:text-[#0F172A] transition"
-                    >
-                      Cancel
-                    </button>
-                  </form>
-                ) : (
-                  <>
-                    <div className="leading-tight">
-                      <span className="block text-xs text-[#64748B]">Amount to charge</span>
-                      <span className="text-lg font-semibold text-[#0F172A]">{formatINR(chargePaise)}</span>
-                      {isCustomPrice && (
-                        <span className="ml-2 text-xs text-[#64748B] line-through">{formatINR(selectedPackage.pricePaise)}</span>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAmountDraft(String(chargePaise / 100));
-                        setEditingAmount(true);
-                      }}
-                      aria-label="Edit amount"
-                      title="Set a special price"
-                      className="ml-1 inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-sm text-[#1E3A8A] border border-[#C7D4F5] bg-white hover:border-[#1E3A8A] transition"
-                    >
-                      <svg viewBox="0 0 20 20" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5z" /></svg>
-                      Edit
-                    </button>
-                    {isCustomPrice && (
-                      <button
-                        type="button"
-                        onClick={() => setCustomAmount('')}
-                        className="h-9 px-2 text-sm text-[#64748B] hover:text-red-700 transition"
-                      >
-                        Reset
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
+    <div className="flex items-center gap-2 sm:mr-auto min-h-[44px]">
+      {editingAmount ? (
+        <form
+          className="flex items-center gap-2 w-full"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const v = Math.round(Number(amountDraft));
+            if (!v || v < 1) {
+              setGeneralError('Enter an amount of at least ₹1.');
+              return;
+            }
+            if (v > 1000000) {
+              setGeneralError('Amount cannot be more than ₹10,00,000.');
+              return;
+            }
+            setGeneralError('');
+            setCustomAmount(String(v));
+            setEditingAmount(false);
+          }}
+        >
+          <div className="flex items-center h-11 rounded-xl border border-[#1E3A8A] bg-white px-3 focus-within:ring-2 focus-within:ring-[#1E3A8A]/20">
+            <span className="text-sm text-[#64748B] mr-1">₹</span>
+            <input
+              autoFocus
+              inputMode="numeric"
+              value={amountDraft}
+              onChange={(e) => setAmountDraft(e.target.value.replace(/\D/g, '').slice(0, 7))}
+              placeholder={String(selectedPackage.pricePaise / 100)}
+              aria-label="Amount to charge in rupees"
+              className="w-28 text-base font-medium text-[#0F172A] bg-transparent outline-none"
+            />
+          </div>
+          <button type="submit" className="h-11 px-4 rounded-xl text-sm font-medium text-white bg-[#1E3A8A] hover:bg-[#172F73] transition">
+            Apply
+          </button>
+          <button
+            type="button"
+            onClick={() => setEditingAmount(false)}
+            className="h-11 px-3 rounded-xl text-sm text-[#64748B] hover:text-[#0F172A] transition"
+          >
+            Cancel
+          </button>
+        </form>
+      ) : (
+        <>
+          <div className="leading-tight">
+            <span className="block text-xs text-[#64748B]">Amount to charge</span>
+            <span className="text-lg font-semibold text-[#0F172A]">{formatINR(chargePaise)}</span>
+            {isCustomPrice && (
+              <span className="ml-2 text-xs text-[#64748B] line-through">{formatINR(selectedPackage.pricePaise)}</span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setAmountDraft(String(chargePaise / 100));
+              setEditingAmount(true);
+            }}
+            aria-label="Edit amount"
+            title="Set a special price"
+            className="ml-1 inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-sm text-[#1E3A8A] border border-[#C7D4F5] bg-white hover:border-[#1E3A8A] transition"
+          >
+            <svg viewBox="0 0 20 20" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M13.5 3.5l3 3L7 16H4v-3l9.5-9.5z" /></svg>
+            Edit
+          </button>
+          {isCustomPrice && (
+            <button
+              type="button"
+              onClick={() => setCustomAmount('')}
+              className="h-9 px-2 text-sm text-[#64748B] hover:text-red-700 transition"
+            >
+              Reset
+            </button>
+          )}
+        </>
+      )}
+    </div>
   );
 
   if (!staff) {
@@ -744,11 +908,10 @@ function RegisterContent() {
                       }
                       setSelectedPkgId(pkg.id);
                     }}
-                    className={`relative cursor-pointer rounded-xl p-3.5 sm:p-5 border transition-all duration-200 flex flex-col justify-between ${
-                      isSelected
+                    className={`relative cursor-pointer rounded-xl p-3.5 sm:p-5 border transition-all duration-200 flex flex-col justify-between ${isSelected
                         ? 'border-[#1E3A8A] bg-[#F5F8FF] ring-1 ring-[#1E3A8A] shadow-[0_10px_28px_-14px_rgba(30,58,138,0.45)]'
                         : 'border-[#E2E8F0] bg-white hover:border-[#93A8E0] hover:-translate-y-0.5'
-                    }`}
+                      }`}
                   >
                     {pkg.isFeatured && (
                       <span className="absolute -top-2.5 left-1/2 -translate-x-1/2 bg-[#0F172A] text-white text-[10px] font-medium px-2.5 py-0.5 rounded-full uppercase tracking-[0.14em] whitespace-nowrap">
@@ -768,11 +931,10 @@ function RegisterContent() {
                           </span>
                         </div>
                         <div
-                          className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                            isSelected
+                          className={`w-4 h-4 rounded-full border flex items-center justify-center ${isSelected
                               ? 'border-[#1E3A8A] bg-[#1E3A8A]'
                               : 'border-[#CBD5E1]'
-                          }`}
+                            }`}
                         >
                           {isSelected && <div className="w-1.5 h-1.5 bg-white rounded-full" />}
                         </div>
@@ -814,11 +976,10 @@ function RegisterContent() {
                     <div className="mt-5 hidden md:block">
                       <button
                         type="button"
-                        className={`w-full py-2 px-3 rounded-lg text-xs font-medium transition ${
-                          isSelected
+                        className={`w-full py-2 px-3 rounded-lg text-xs font-medium transition ${isSelected
                             ? 'bg-[#1E3A8A] text-white'
                             : 'bg-white text-[#0F172A] border border-[#CBD5E1] hover:border-[#0F172A]'
-                        }`}
+                          }`}
                       >
                         {isSelected ? '✓ Selected' : 'Select plan'}
                       </button>
@@ -880,9 +1041,8 @@ function RegisterContent() {
                       setFormErrors((prev) => ({ ...prev, fullName: '' }));
                     }
                   }}
-                  className={`w-full bg-white border border-solid rounded-lg px-3 py-2 text-sm font-normal text-[#0F172A] placeholder-[#94A3B8] focus:outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-[#1E3A8A]/20 transition ${
-                    formErrors.fullName ? 'border-red-500 bg-red-50/20' : 'border-[#CBD5E1]'
-                  }`}
+                  className={`w-full bg-white border border-solid rounded-lg px-3 py-2 text-sm font-normal text-[#0F172A] placeholder-[#94A3B8] focus:outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-[#1E3A8A]/20 transition ${formErrors.fullName ? 'border-red-500 bg-red-50/20' : 'border-[#CBD5E1]'
+                    }`}
                 />
                 {formErrors.fullName && (
                   <span className="text-[11px] text-red-600 mt-0.5 block font-bold">{formErrors.fullName}</span>
@@ -895,11 +1055,10 @@ function RegisterContent() {
                   Mobile number <span className="text-red-600">*</span>
                 </label>
                 <div
-                  className={`flex items-center rounded-lg border border-solid bg-white overflow-hidden transition ${
-                    formErrors.phone
+                  className={`flex items-center rounded-lg border border-solid bg-white overflow-hidden transition ${formErrors.phone
                       ? 'border-red-500 bg-red-50/20'
                       : 'border-[#CBD5E1] focus-within:border-[#1E3A8A] focus-within:ring-2 focus-within:ring-[#1E3A8A]/20'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center justify-center px-3.5 py-2 bg-[#F8FAFC] border-r border-[#CBD5E1] text-sm font-normal text-[#1E293B] select-none flex-shrink-0">
                     +91
@@ -912,9 +1071,11 @@ function RegisterContent() {
                     value={phone}
                     onChange={(e) => {
                       setPhone(e.target.value.replace(/\D/g, ''));
-                      // A changed number must be verified again
+                      // A changed number must be verified and checked again
                       if (phoneVerified) setPhoneVerified(false);
                       if (otpSent) setOtpSent(false);
+                      if (duplicatePhoneError) setDuplicatePhoneError('');
+                      if (otpError) setOtpError('');
                       if (formErrors.phone) {
                         setFormErrors((prev) => ({ ...prev, phone: '' }));
                       }
@@ -931,7 +1092,7 @@ function RegisterContent() {
                       <button
                         type="button"
                         onClick={handleSendPhoneOtp}
-                        disabled={otpSending || otpTimer > 0}
+                        disabled={otpSending || otpTimer > 0 || !!duplicatePhoneError}
                         className="h-full px-3.5 py-2 text-sm font-medium text-[#1E3A8A] border-l border-[#CBD5E1] hover:bg-[#F5F8FF] disabled:text-[#94A3B8] whitespace-nowrap transition"
                       >
                         {otpSending ? 'Sending…' : otpTimer > 0 ? `Resend ${otpTimer}s` : otpSent ? 'Resend' : 'Send OTP'}
@@ -989,11 +1150,11 @@ function RegisterContent() {
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
+                    if (duplicateEmailError) setDuplicateEmailError('');
                     if (formErrors.email) setFormErrors((prev) => ({ ...prev, email: '' }));
                   }}
-                  className={`w-full bg-white border border-solid rounded-lg px-3 py-2 text-sm font-normal text-[#0F172A] placeholder-[#94A3B8] focus:outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-[#1E3A8A]/20 transition ${
-                    formErrors.email ? 'border-red-500 bg-red-50/20' : 'border-[#CBD5E1]'
-                  }`}
+                  className={`w-full bg-white border border-solid rounded-lg px-3 py-2 text-sm font-normal text-[#0F172A] placeholder-[#94A3B8] focus:outline-none focus:border-[#1E3A8A] focus:ring-2 focus:ring-[#1E3A8A]/20 transition ${formErrors.email ? 'border-red-500 bg-red-50/20' : 'border-[#CBD5E1]'
+                    }`}
                 />
                 {formErrors.email && (
                   <span className="text-[11px] text-red-600 mt-0.5 block font-medium">{formErrors.email}</span>
@@ -1045,16 +1206,14 @@ function RegisterContent() {
                           role="radio"
                           aria-checked={on}
                           onClick={() => setGender(g)}
-                          className={`inline-flex items-center gap-2 h-9 px-3 rounded-full border text-sm transition ${
-                            on
+                          className={`inline-flex items-center gap-2 h-9 px-3 rounded-full border text-sm transition ${on
                               ? 'border-[#1E3A8A] bg-[#EEF2FF] text-[#1E3A8A]'
                               : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#94A3B8]'
-                          }`}
+                            }`}
                         >
                           <span
-                            className={`w-4 h-4 rounded-full border flex items-center justify-center ${
-                              on ? 'border-[#1E3A8A]' : 'border-[#CBD5E1] bg-white'
-                            }`}
+                            className={`w-4 h-4 rounded-full border flex items-center justify-center ${on ? 'border-[#1E3A8A]' : 'border-[#CBD5E1] bg-white'
+                              }`}
                           >
                             {on && <span className="w-2 h-2 rounded-full bg-[#1E3A8A]" />}
                           </span>
@@ -1095,10 +1254,11 @@ function RegisterContent() {
                 <button
                   type="button"
                   onClick={handleContinueToPayment}
-                  className="text-white bg-gradient-to-b from-[#2A4FC4] to-[#1E3A8A] hover:to-[#172F73] shadow-[0_8px_20px_-8px_rgba(30,58,138,0.65),inset_0_1px_0_rgba(255,255,255,0.18)] active:translate-y-px text-xs sm:text-sm font-medium py-2 px-5 rounded-xl transition flex items-center gap-1.5"
+                  disabled={checkingPhone}
+                  className="text-white bg-gradient-to-b from-[#2A4FC4] to-[#1E3A8A] hover:to-[#172F73] shadow-[0_8px_20px_-8px_rgba(30,58,138,0.65),inset_0_1px_0_rgba(255,255,255,0.18)] active:translate-y-px disabled:opacity-60 text-xs sm:text-sm font-medium py-2 px-5 rounded-xl transition flex items-center gap-1.5"
                 >
-                  <span>Proceed to Payment</span>
-                  <span>→</span>
+                  <span>{checkingPhone ? 'Checking mobile…' : 'Proceed to Payment'}</span>
+                  {!checkingPhone && <span>→</span>}
                 </button>
               </div>
             </div>
@@ -1110,7 +1270,7 @@ function RegisterContent() {
                   <span className="text-[11px] font-medium text-[#64748B] uppercase tracking-[0.14em]">
                     Card preview
                   </span>
-                  
+
                 </div>
                 <VipMembershipCard
                   clientName={fullName}
@@ -1171,11 +1331,10 @@ function RegisterContent() {
               <button
                 type="button"
                 onClick={() => setPaymentOption('UPI')}
-                className={`p-3 rounded-xl border border-solid text-left transition ${
-                  paymentOption === 'UPI'
+                className={`p-3 rounded-xl border border-solid text-left transition ${paymentOption === 'UPI'
                     ? 'border-[#1E3A8A] bg-[#F5F8FF] ring-2 ring-[#1E3A8A]/30 shadow-sm'
                     : 'border-[#CBD5E1] bg-white hover:border-[#1E3A8A]/60'
-                }`}
+                  }`}
               >
                 <div className="flex items-center justify-between mb-1">
                   <div className="flex items-center gap-1.5">
@@ -1196,11 +1355,10 @@ function RegisterContent() {
               <button
                 type="button"
                 onClick={() => setPaymentOption('CASH')}
-                className={`p-3 rounded-xl border border-solid text-left transition ${
-                  paymentOption === 'CASH'
+                className={`p-3 rounded-xl border border-solid text-left transition ${paymentOption === 'CASH'
                     ? 'border-[#1E3A8A] bg-[#F5F8FF] ring-2 ring-[#1E3A8A]/30 shadow-sm'
                     : 'border-[#CBD5E1] bg-white hover:border-[#1E3A8A]/60'
-                }`}
+                  }`}
               >
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-semibold text-[#0F172A]">
@@ -1415,6 +1573,8 @@ function RegisterContent() {
                   setEmail('');
                   setEmailVerified(false);
                   setPhoneVerified(false);
+                  setDuplicatePhoneError('');
+                  setDuplicateEmailError('');
                   setPhoto(null);
                   setOtpSent(false);
                   setOtpCode('');

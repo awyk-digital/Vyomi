@@ -41,6 +41,8 @@ export interface ReceiptData {
   paymentDate: string;
   /** JPEG/PNG data URL of the logo on white. */
   logoDataUrl?: string;
+  /** Optional PNG/JPEG data URL of the rendered membership card (adds Page 2). */
+  cardImageDataUrl?: string;
 }
 
 // Brand colours (RGB)
@@ -160,10 +162,18 @@ export function generatePdfReceipt(data: ReceiptData): jsPDF {
     font('normal', 8.5);
     color(MUTED);
     doc.text(label, x, yy);
-    font(opts?.strong ? 'bold' : 'normal', 9.5);
     color(opts?.blue ? BLUE_2 : INK);
-    const lines = doc.splitTextToSize(value || '—', opts?.maxW ?? 56) as string[];
-    doc.text(lines[0] + (lines.length > 1 ? '…' : ''), x + 26, yy);
+    // Show the full value: shrink the font to fit one line, and only wrap if it still doesn't fit.
+    const text = value || '—';
+    const maxW = opts?.maxW ?? 56;
+    let size = 9.5;
+    font(opts?.strong ? 'bold' : 'normal', size);
+    while (size > 6.5 && doc.getTextWidth(text) > maxW) {
+      size -= 0.25;
+      font(opts?.strong ? 'bold' : 'normal', size);
+    }
+    const lines = doc.splitTextToSize(text, maxW) as string[];
+    lines.forEach((ln, i) => doc.text(ln, x + 26, yy + i * size * 0.4));
   };
 
   y += 8;
@@ -272,6 +282,79 @@ export function generatePdfReceipt(data: ReceiptData): jsPDF {
   color(MUTED);
   doc.text('Show this receipt or your Member ID at the front desk to collect your access card.', W / 2, fy + 13.5, { align: 'center' });
   doc.text(`${CLUB.email}   ·   ${CLUB.phone}   ·   This is a computer-generated receipt.`, W / 2, fy + 18.5, { align: 'center' });
+
+  // ---------- Page 2: Digital Membership Card ----------
+  if (data.cardImageDataUrl) {
+    doc.addPage('a4', 'portrait');
+
+    fill(BLUE);
+    doc.rect(0, 0, W, H, 'F');
+    fill(BLUE_2);
+    doc.triangle(W, 0, W, 120, W - 120, 0, 'F');
+    doc.triangle(0, H, 0, H - 120, 120, H, 'F');
+    fill(GOLD);
+    doc.triangle(W, 0, W, 34, W - 34, 0, 'F');
+    doc.triangle(0, H, 0, H - 34, 34, H, 'F');
+
+    fill([255, 255, 255]);
+    doc.roundedRect(X, Y, SW, SH, 4, 4, 'F');
+    draw(GOLD);
+    doc.setLineWidth(0.5);
+    doc.roundedRect(X + 3, Y + 3, SW - 6, SH - 6, 3, 3, 'S');
+
+    font('bold', 14);
+    color(BLUE);
+    doc.text(CLUB.name, W / 2, Y + 22, { align: 'center' });
+    font('bold', 8);
+    color(GOLD);
+    doc.text('OFFICIAL DIGITAL MEMBERSHIP CARD', W / 2, Y + 28.5, { align: 'center', charSpace: 0.9 });
+
+    draw(GOLD);
+    doc.setLineWidth(0.5);
+    doc.line(L, Y + 35, R, Y + 35);
+
+    const cardW = 154;
+    const cardH = +(cardW * (629 / 1000)).toFixed(2);
+    const cardX = (W - cardW) / 2;
+    const cardY = Y + 48;
+
+    try {
+      draw(GOLD);
+      doc.setLineWidth(0.6);
+      doc.roundedRect(cardX - 1.5, cardY - 1.5, cardW + 3, cardH + 3, 4.5, 4.5, 'S');
+      doc.addImage(data.cardImageDataUrl, 'PNG', cardX, cardY, cardW, cardH);
+    } catch {
+      /* skip image if decode fails */
+    }
+
+    let cy = cardY + cardH + 16;
+    fill(GOLD_SOFT);
+    doc.roundedRect(L, cy, R - L, 34, 2.5, 2.5, 'F');
+    fill(GOLD);
+    doc.rect(L, cy, 1.6, 34, 'F');
+
+    row(L + 5, cy + 10, 'Member', data.clientName, { strong: true, maxW: 52 });
+    row(colR, cy + 10, 'Plan', data.packageName, { strong: true, maxW: 52 });
+    row(L + 5, cy + 19, 'Member ID', data.memberCode, { strong: true, blue: true, maxW: 52 });
+    row(colR, cy + 19, 'Valid Until', niceDate(data.endDate), { strong: true, maxW: 52 });
+    row(L + 5, cy + 28, 'Status', paid ? 'Active · Paid' : 'Pending Collection', { strong: true, blue: paid, maxW: 52 });
+    row(colR, cy + 28, 'Receipt No.', data.receiptNumber, { maxW: 52 });
+
+    cy += 48;
+    font('normal', 9);
+    color(MUTED);
+    doc.text('Present this Digital Membership Card or your Member ID at reception for biometric activation.', W / 2, cy, { align: 'center' });
+
+    draw(GOLD);
+    doc.setLineWidth(0.4);
+    doc.line(L, fy, R, fy);
+    font('bold', 10.5);
+    color(BLUE);
+    doc.text('Welcome to Vyomi Fitness Club.', W / 2, fy + 8, { align: 'center' });
+    font('normal', 8);
+    color(MUTED);
+    doc.text(`${CLUB.address}   ·   ${CLUB.phone}   ·   ${CLUB.web}`, W / 2, fy + 14.5, { align: 'center' });
+  }
 
   return doc;
 }
