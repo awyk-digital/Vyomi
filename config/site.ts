@@ -38,10 +38,10 @@ export const site = {
   /* ---------------- Awaiting client confirmation ---------------- */
 
   /** E.164 digits only, no "+" or spaces. Example shape: '919876543210'. */
-  whatsappNumber: '919948180333',
+  whatsappNumber: '919948160333',
 
   /** Display + tel: link. */
-  phone: '+91 99481 80333',
+  phone: '+91 99481 60333',
 
   email: 'vyomifitness@gmail.com',
 
