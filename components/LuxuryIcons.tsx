@@ -114,12 +114,15 @@ function cardArtFor(tierUpper: string): string {
   return '/img/cards/card-regular.webp';
 }
 
-function cardNameSizeClass(len: number): string {
-  if (len <= 16) return 'text-[5.6cqw] leading-[1.12] tracking-[0.04em]';
-  if (len <= 22) return 'text-[4.6cqw] leading-[1.14] tracking-[0.03em]';
-  if (len <= 28) return 'text-[3.9cqw] leading-[1.15] tracking-[0.025em]';
-  if (len <= 36) return 'text-[3.3cqw] leading-[1.18] tracking-[0.02em]';
-  return 'text-[2.75cqw] leading-[1.2] tracking-[0.015em]';
+/**
+ * Font size (in % of card width) that keeps the whole name on one line:
+ * the longer the name, the smaller the text. The name box is ~86% of the card
+ * width and an upper-case semibold letter is ~0.63em wide incl. tracking.
+ * Below the minimum size the name wraps instead of being cut off.
+ */
+function cardNameFontCqw(len: number): number {
+  const fit = 86 / (Math.max(len, 1) * 0.66);
+  return Math.max(2.2, Math.min(5.6, fit));
 }
 
 export function VipMembershipCard({
@@ -149,7 +152,8 @@ export function VipMembershipCard({
       <div className="absolute left-[5.8%] right-[8%] top-[39%]">
         <span className="block text-[2.4cqw] font-medium tracking-[0.3em] text-white/80">MEMBER</span>
         <span
-          className={`block mt-[1.1cqw] font-semibold whitespace-normal break-words [overflow-wrap:anywhere] [text-shadow:0_2px_8px_rgba(0,0,0,0.35)] ${cardNameSizeClass(hasName ? typed.length : 13)}`}
+          className="block mt-[1.1cqw] font-semibold leading-[1.15] tracking-[0.03em] whitespace-normal break-words [overflow-wrap:anywhere] [text-shadow:0_2px_8px_rgba(0,0,0,0.35)]"
+          style={{ fontSize: `${cardNameFontCqw(hasName ? typed.length : 13)}cqw` }}
         >
           {hasName ? (
             typed.toUpperCase()

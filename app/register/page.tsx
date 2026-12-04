@@ -1157,7 +1157,7 @@ function RegisterContent() {
                     }`}
                 />
                 {formErrors.email && (
-                  <span className="text-[11px] text-red-600 mt-0.5 block font-medium">{formErrors.email}</span>
+                  <span className="text-[11px] text-red-600 mt-0.5 block font-bold">{formErrors.email}</span>
                 )}
               </div>
 

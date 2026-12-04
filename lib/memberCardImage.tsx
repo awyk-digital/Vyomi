@@ -24,8 +24,9 @@ export async function renderMemberCardPng(opts: {
         : 'REGULAR';
 
   const name = (opts.name || '').trim().toUpperCase();
-  const nameSize =
-    name.length > 48 ? 28 : name.length > 36 ? 33 : name.length > 28 ? 39 : name.length > 22 ? 46 : 56;
+  // Shrink the font as the name gets longer so it stays on one line (862px box);
+  // only very long names fall back to wrapping at the minimum size.
+  const nameSize = Math.round(Math.max(20, Math.min(56, 862 / (Math.max(name.length, 1) * 0.7))));
 
   const parts = String(opts.memberCode || '').split(/\s*[-·]\s*/).filter(Boolean);
   const head = parts.slice(0, -1).join(' · ');
