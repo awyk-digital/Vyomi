@@ -15,7 +15,6 @@ interface VrLead {
   preferredDate: string | null;
   preferredTime: string | null;
   interestedPlan: string | null;
-  fitnessGoal: string | null;
   heardFrom: string | null;
   message: string | null;
   status: VrStatus;
@@ -149,6 +148,29 @@ export default function VrWalkthroughPage() {
       if (patch.status) load(true);
     } catch (e) {
       setToast({ msg: e instanceof Error ? e.message : 'Could not save.', tone: 'error' });
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const deleteLead = async (lead: VrLead) => {
+    const ok = window.confirm(
+      `Permanently delete ${lead.fullName} (+91 ${lead.phone}) from the VR walkthrough list?
+
+This cannot be undone. The same number will then be able to register again.`
+    );
+    if (!ok) return;
+    setSavingId(lead.id);
+    try {
+      const res = await fetch(`/api/v1/admin/vr-leads/${lead.id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data?.error?.message || 'Could not delete.');
+      setItems((prev) => prev.filter((l) => l.id !== lead.id));
+      setOpenId(null);
+      setToast({ msg: `${lead.fullName} deleted`, tone: 'ok' });
+      load(true);
+    } catch (e) {
+      setToast({ msg: e instanceof Error ? e.message : 'Could not delete.', tone: 'error' });
     } finally {
       setSavingId(null);
     }
@@ -312,7 +334,6 @@ export default function VrWalkthroughPage() {
                         <Detail label="Preferred date" value={l.preferredDate ? formatDate(l.preferredDate) : null} />
                         <Detail label="Preferred time" value={l.preferredTime} />
                         <Detail label="Interested plan" value={l.interestedPlan} />
-                        <Detail label="Goal" value={l.fitnessGoal} />
                         <Detail label="Heard from" value={l.heardFrom} />
                       </dl>
                       {l.message && (
@@ -338,6 +359,18 @@ export default function VrWalkthroughPage() {
                         >
                           WhatsApp
                         </a>
+                        <button
+                          type="button"
+                          onClick={() => deleteLead(l)}
+                          disabled={savingId === l.id}
+                          className="h-9 px-3.5 ml-auto inline-flex items-center gap-1.5 rounded-xl text-sm font-medium text-red-700 bg-white ring-1 ring-red-300 hover:bg-red-50 hover:ring-red-400 disabled:opacity-60 transition"
+                          title="Permanently delete this record"
+                        >
+                          <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                            <path d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                          </svg>
+                          {savingId === l.id ? 'Deleting…' : 'Delete'}
+                        </button>
                       </div>
 
                       <div className="flex flex-col sm:flex-row gap-3 sm:items-end">

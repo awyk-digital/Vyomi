@@ -212,15 +212,6 @@
       </div>
 
       <div class="field">
-        <label for="fitnessGoal">Main fitness goal <span class="opt">· optional</span></label>
-        <select id="fitnessGoal" name="fitnessGoal">
-          <option value="">Select</option>
-          <option>Weight loss</option><option>Muscle gain</option><option>General fitness</option>
-          <option>HYROX / endurance</option><option>Pilates / flexibility</option><option>Recovery &amp; wellness</option>
-        </select>
-      </div>
-
-      <div class="field">
         <label for="heardFrom">How did you hear about us? <span class="opt">· optional</span></label>
         <select id="heardFrom" name="heardFrom">
           <option value="">Select</option>
@@ -322,7 +313,6 @@
           preferredDate: fd.get('preferredDate') || '',
           preferredTime: fd.get('preferredTime') || '',
           interestedPlan: fd.get('interestedPlan') || '',
-          fitnessGoal: fd.get('fitnessGoal') || '',
           heardFrom: fd.get('heardFrom') || '',
           message: String(fd.get('message') || '').trim(),
           website: fd.get('website') || '',

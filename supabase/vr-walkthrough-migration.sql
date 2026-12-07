@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS public.vr_walkthrough_leads (
 );
 
 CREATE INDEX IF NOT EXISTS vr_walkthrough_leads_created_idx ON public.vr_walkthrough_leads (created_at DESC);
-CREATE INDEX IF NOT EXISTS vr_walkthrough_leads_phone_idx   ON public.vr_walkthrough_leads (phone);
+CREATE UNIQUE INDEX IF NOT EXISTS vr_walkthrough_leads_phone_key ON public.vr_walkthrough_leads (phone);
 CREATE INDEX IF NOT EXISTS vr_walkthrough_leads_status_idx  ON public.vr_walkthrough_leads (status);
 
 -- Only the server (service role) reads or writes this table; the public form goes through the API.

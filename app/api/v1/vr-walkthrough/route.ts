@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
-import { validateVrSubmission } from '@/lib/vrLeads';
+import { DUPLICATE_VR_PHONE_MESSAGE, validateVrSubmission } from '@/lib/vrLeads';
 
 /**
  * Public endpoint for the VR walkthrough interest form (opened from the QR code).
@@ -49,20 +49,16 @@ export async function POST(req: Request) {
     );
   }
 
-  // Same mobile number already registered for the walkthrough in the last 24h:
-  // update that entry instead of creating a duplicate.
-  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const row: Record<string, unknown> = {
     ...result.row,
     user_agent: (req.headers.get('user-agent') || '').slice(0, 300),
   };
 
+  // One registration per mobile number: a number that is already on the list is refused.
   const { data: existing, error: findErr } = await supabaseAdmin
     .from('vr_walkthrough_leads')
     .select('id')
     .eq('phone', row.phone as string)
-    .gt('created_at', since)
-    .order('created_at', { ascending: false })
     .limit(1);
 
   if (findErr) {
@@ -72,20 +68,15 @@ export async function POST(req: Request) {
       { status: 500 }
     );
   }
+  if (existing && existing.length > 0) {
+    return duplicatePhone();
+  }
 
-  // On a resubmit, only overwrite fields the person filled in this time,
-  // so an earlier email / age / date etc. is not wiped by a shorter second entry.
-  const changes = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null && v !== ''));
-
-  const { error } =
-    existing && existing.length > 0
-      ? await supabaseAdmin
-          .from('vr_walkthrough_leads')
-          .update({ ...changes, updated_at: new Date().toISOString() })
-          .eq('id', existing[0].id)
-      : await supabaseAdmin.from('vr_walkthrough_leads').insert(row);
+  const { error } = await supabaseAdmin.from('vr_walkthrough_leads').insert(row);
 
   if (error) {
+    // 23505 = the database's unique rule on phone caught a simultaneous double submit
+    if (error.code === '23505') return duplicatePhone();
     console.error('[VR walkthrough] save failed:', error.message);
     return NextResponse.json(
       { error: { code: 'SERVER_ERROR', message: 'Could not save your details right now. Please try again.' } },
@@ -94,4 +85,11 @@ export async function POST(req: Request) {
   }
 
   return NextResponse.json({ ok: true });
+}
+
+function duplicatePhone() {
+  return NextResponse.json(
+    { error: { code: 'DUPLICATE_PHONE', field: 'phone', message: DUPLICATE_VR_PHONE_MESSAGE } },
+    { status: 409 }
+  );
 }
