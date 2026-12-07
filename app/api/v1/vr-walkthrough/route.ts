@@ -73,11 +73,15 @@ export async function POST(req: Request) {
     );
   }
 
+  // On a resubmit, only overwrite fields the person filled in this time,
+  // so an earlier email / age / date etc. is not wiped by a shorter second entry.
+  const changes = Object.fromEntries(Object.entries(row).filter(([, v]) => v !== null && v !== ''));
+
   const { error } =
     existing && existing.length > 0
       ? await supabaseAdmin
           .from('vr_walkthrough_leads')
-          .update({ ...row, updated_at: new Date().toISOString() })
+          .update({ ...changes, updated_at: new Date().toISOString() })
           .eq('id', existing[0].id)
       : await supabaseAdmin.from('vr_walkthrough_leads').insert(row);
 
