@@ -5,7 +5,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: '*',
       allow: '/',
-      disallow: '/api/',
+      disallow: ['/api/', '/admin', '/vr', '/vr-walkthrough.html'],
     },
     sitemap: 'https://www.vyomifitness.in/sitemap.xml',
   };
