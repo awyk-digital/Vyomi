@@ -6,6 +6,13 @@ const nextConfig: NextConfig = {
     ignoreDuringBuilds: true,
   },
   serverExternalPackages: ['jspdf', 'nodemailer'],
+  // Short link printed in the VR walkthrough QR code → standalone form in /public
+  async rewrites() {
+    return [{ source: '/vr', destination: '/vr-walkthrough.html' }];
+  },
+  async headers() {
+    return [{ source: '/vr-walkthrough.html', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] }];
+  },
   webpack: (config) => {
     config.resolve.alias = {
       ...config.resolve.alias,
