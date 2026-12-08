@@ -1,6 +1,7 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase';
 import { minimothEnabled, minimothVerifyOtp } from '@/lib/minimoth';
+import { sendEnquiryAlert } from '@/lib/staffAlert';
 import {
   checkOtpId,
   cleanName,
@@ -52,6 +53,7 @@ export async function POST(req: Request) {
 
   // Verified: save (or refresh) the lead. Status and staff notes of an existing lead are kept.
   const now = new Date().toISOString();
+  const pagePath = cleanPagePath(body.pagePath);
   const { error } = await supabaseAdmin.from('leads').upsert(
     {
       name,
@@ -59,7 +61,7 @@ export async function POST(req: Request) {
       verified: true,
       verification_provider: LEAD_PROVIDER,
       source: LEAD_SOURCE,
-      page_path: cleanPagePath(body.pagePath),
+      page_path: pagePath,
       verified_at: now,
       updated_at: now,
     },
@@ -70,6 +72,16 @@ export async function POST(req: Request) {
     console.error('[Leads] save failed:', error.message);
     return fail(500, 'SAVE_FAILED', 'Your number is verified, but we could not save your details. Please try again.');
   }
+
+  // WhatsApp the team after the response is sent, so the visitor never waits on it.
+  after(() =>
+    sendEnquiryAlert({
+      form: 'Website popup (SMS verified)',
+      name,
+      phone,
+      extra: [['Page visited', pagePath]],
+    })
+  );
 
   return NextResponse.json({ ok: true });
 }
